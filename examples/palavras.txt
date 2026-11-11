@@ -1,0 +1,7 @@
+
+a
+b
+ab
+abba
+bbb
+z

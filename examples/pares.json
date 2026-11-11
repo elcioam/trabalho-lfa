@@ -1,0 +1,16 @@
+{
+  "automato1": {
+    "alfabeto": ["a", "b"],
+    "estados": ["par", "impar"],
+    "estados-iniciais": ["par"],
+    "estados-finais": ["par"],
+    "transicoes": [["par","impar","a"],["par","par","b"],["impar","par","a"],["impar","impar","b"]]
+  },
+  "automato2": {
+    "alfabeto": ["a", "b"],
+    "estados": ["outro", "termina_b"],
+    "estados-iniciais": ["outro"],
+    "estados-finais": ["termina_b"],
+    "transicoes": [["outro","outro","a"],["outro","termina_b","b"],["termina_b","outro","a"],["termina_b","termina_b","b"]]
+  }
+}

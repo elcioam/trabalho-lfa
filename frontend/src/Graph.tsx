@@ -1,0 +1,251 @@
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { Automaton } from "./types";
+import { positionsFor, routesFor, initialArrow } from "./graph-layout";
+
+/** Layout, pan e zoom apenas. Todos os estados e transições vêm do C. */
+export function Graph({
+  automaton,
+  active = [],
+  edges = [],
+  motionKey = "idle",
+}: {
+  automaton: Automaton;
+  active?: number[];
+  edges?: number[];
+  motionKey?: string;
+}) {
+  const container = useRef<HTMLDivElement>(null),
+    drag = useRef<{ x: number; y: number; px: number; py: number } | null>(
+      null,
+    );
+  const [size, setSize] = useState({ width: 900, height: 500 }),
+    [zoom, setZoom] = useState(1),
+    [pan, setPan] = useState({ x: 0, y: 0 });
+  const [interacting, setInteracting] = useState(false);
+  const marker = useId().replace(/:/g, "");
+  useEffect(() => {
+    const o = new ResizeObserver(([e]) =>
+      setSize({ width: e.contentRect.width, height: e.contentRect.height }),
+    );
+    if (container.current) o.observe(container.current);
+    return () => o.disconnect();
+  }, []);
+  useEffect(() => {
+    setPan({ x: 0, y: 0 });
+    setZoom(1);
+  }, [automaton]);
+  const pos = useMemo(
+    () => positionsFor(automaton.nodes.length),
+    [automaton.nodes.length],
+  );
+  const routes = useMemo(() => {
+    const pairs = new Map<
+      string,
+      { from: number; to: number; labels: string[]; active: boolean }
+    >();
+    for (const e of automaton.edges) {
+      const key = e.from + ":" + e.to;
+      const link = pairs.get(key) ?? {
+        from: e.from,
+        to: e.to,
+        labels: [],
+        active: false,
+      };
+      link.labels.push(e.symbol === "&" ? "λ" : e.symbol);
+      pairs.set(key, link);
+    }
+    return routesFor(pos, [...pairs.values()]);
+  }, [automaton, pos]);
+  const activePairs = new Set(
+    edges
+      .map((id) => automaton.edges[id])
+      .filter(Boolean)
+      .map((e) => e.from + ":" + e.to),
+  );
+  const allPoints = [
+    ...pos,
+    ...routes.flatMap(r=>{const half=r.labels.join(', ').length*4+10;return [{x:r.label.x-half,y:r.label.y-20},{x:r.label.x+half,y:r.label.y+10}];}),
+    ...automaton.nodes.flatMap((node,i)=>{if(!node.initial)return [];const {angle}=initialArrow(pos[i],node.id,routes);return [{x:pos[i].x+Math.cos(angle)*88,y:pos[i].y+Math.sin(angle)*88}];}),
+    ...routes.flatMap((r) =>
+      r.loop
+        ? [r.label, r.start, r.end]
+        : Array.from({ length: 13 }, (_, i) => {
+            const t = i / 12;
+            return {
+              x:
+                (1 - t) ** 2 * r.start.x +
+                2 * (1 - t) * t * r.control.x +
+                t * t * r.end.x,
+              y:
+                (1 - t) ** 2 * r.start.y +
+                2 * (1 - t) * t * r.control.y +
+                t * t * r.end.y,
+            };
+          }),
+    ),
+  ];
+  const bounds=allPoints.reduce((b,p)=>({minX:Math.min(b.minX,p.x),maxX:Math.max(b.maxX,p.x),minY:Math.min(b.minY,p.y),maxY:Math.max(b.maxY,p.y)}),{minX:Infinity,maxX:-Infinity,minY:Infinity,maxY:-Infinity});
+  const minX = bounds.minX-55,maxX=bounds.maxX+55;
+  const minY = bounds.minY-50,maxY=bounds.maxY+50;
+  const center = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+  const fit = Math.max(
+    0.1,
+    Math.min(
+      (size.width - 36) / (maxX - minX),
+      (size.height - 80) / (maxY - minY),
+      1.25,
+    ),
+  );
+  const sceneKey =
+    automaton.nodes.map((n) => n.label + ":" + n.final).join("|") +
+    automaton.edges.map((e) => e.from + ":" + e.to + e.symbol).join("|");
+  return (
+    <div
+      className="graph"
+      ref={container}
+      data-dense={automaton.edges.length > 150}
+      data-interacting={interacting}
+    >
+      <svg
+        role="img"
+        aria-label={`Grafo com ${automaton.nodes.length} estados. Os dados estão no painel de detalhes.`}
+        viewBox={`0 0 ${size.width} ${size.height}`}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          setInteracting(true);
+          drag.current = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (drag.current)
+            setPan({
+              x: drag.current.px + e.clientX - drag.current.x,
+              y: drag.current.py + e.clientY - drag.current.y,
+            });
+        }}
+        onPointerUp={() => {
+          drag.current = null;
+          setInteracting(false);
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+          setInteracting(false);
+        }}
+        onWheel={(e) =>
+          setZoom((z) =>
+            Math.max(0.3, Math.min(4, z * (e.deltaY > 0 ? 0.9 : 1.1))),
+          )
+        }
+      >
+        <defs>
+          <marker
+            id={marker}
+            viewBox="0 0 10 10"
+            refX="8"
+            refY="5"
+            markerWidth="6"
+            markerHeight="6"
+            orient="auto"
+          >
+            <path d="M0 0 L10 5 L0 10z" fill="context-stroke" />
+          </marker>
+        </defs>
+        <g
+          className="graph-scene"
+          key={sceneKey}
+          transform={`translate(${size.width / 2 + pan.x},${size.height / 2 + pan.y}) scale(${fit * zoom}) translate(${-center.x},${-center.y})`}
+        >
+          {routes.map((route) => {
+            const isActive = activePairs.has(route.key);
+            return (
+              <g
+                key={route.key}
+                className={`edge ${isActive ? "edge-active" : ""}`}
+              >
+                <path
+                  className="transition-path"
+                  d={route.d}
+                  pathLength="1"
+                  markerEnd={`url(#${marker})`}
+                />
+                <text
+                  x={route.label.x}
+                  y={route.label.y - 7}
+                  textAnchor="middle"
+                >
+                  {route.labels.join(", ")}
+                </text>
+                {isActive && (
+                  <circle className="transition-particle" r="4" key={motionKey}>
+                    <animateMotion dur="0.65s" path={route.d} fill="freeze" />
+                  </circle>
+                )}
+              </g>
+            );
+          })}
+          {automaton.nodes.map(
+            (node, i) =>
+              node.initial && (
+                <path
+                  key={"initial-" + node.id}
+                  className="start-arrow"
+                  d={initialArrow(pos[i], node.id, routes).d}
+                  markerEnd={`url(#${marker})`}
+                />
+              ),
+          )}
+          {automaton.nodes.map((node, i) => (
+            <g
+              key={node.id}
+              transform={`translate(${pos[i].x},${pos[i].y})`}
+              className={`node ${active.includes(node.id) ? "node-active" : ""}`}
+            >
+              <title>
+                {node.label} — {node.origin}
+                {node.initial ? " · inicial" : ""}
+                {node.final ? " · final" : ""}
+              </title>
+              <circle r={34} />
+              {active.includes(node.id) && (
+                <circle key={motionKey} className="arrival-ring" r="38" />
+              )}
+              {node.final && <circle r={28} className="final-ring" />}
+              <text
+                textAnchor="middle"
+                dy={5}
+                style={{ fontSize: node.label.length > 7 ? 10 : 15 }}
+              >
+                {node.label.length > 9
+                  ? node.label.slice(0, 8) + "…"
+                  : node.label}
+              </text>
+            </g>
+          ))}
+        </g>
+      </svg>
+      <div className="canvas-tools">
+        <button
+          aria-label="Diminuir zoom"
+          onClick={() => setZoom(Math.max(0.3, zoom / 1.2))}
+        >
+          −
+        </button>
+        <button
+          title="Ajustar à tela"
+          onClick={() => {
+            setZoom(1);
+            setPan({ x: 0, y: 0 });
+          }}
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+        <button
+          aria-label="Ampliar zoom"
+          onClick={() => setZoom(Math.min(4, zoom * 1.2))}
+        >
+          +
+        </button>
+      </div>
+    </div>
+  );
+}

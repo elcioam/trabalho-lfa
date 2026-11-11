@@ -1,0 +1,29 @@
+build*/
+frontend/node_modules/
+frontend/dist/
+
+# Artefatos locais de compilação e execução
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Testing/
+*.exe
+*.dll
+*.obj
+*.o
+*.a
+*.lib
+*.log
+*.tmp
+*.temp
+*.bak
+*.swp
+*~
+
+# Configurações privadas e arquivos do sistema
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+Desktop.ini

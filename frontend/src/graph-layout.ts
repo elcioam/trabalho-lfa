@@ -1,0 +1,262 @@
+/** Geometria de apresentação. Não calcula propriedades nem caminhos do autômato. */
+export interface Point {
+  x: number;
+  y: number;
+}
+export interface VisualLink {
+  from: number;
+  to: number;
+  labels: string[];
+  active: boolean;
+}
+export interface Route extends VisualLink {
+  key: string;
+  d: string;
+  start: Point;
+  end: Point;
+  label: Point;
+  control: Point;
+  loop: boolean;
+}
+const radius = 34;
+const add = (a: Point, b: Point, k = 1): Point => ({
+  x: a.x + b.x * k,
+  y: a.y + b.y * k,
+});
+const unit = (a: Point): Point => {
+  const d = Math.hypot(a.x, a.y) || 1;
+  return { x: a.x / d, y: a.y / d };
+};
+const difference = (a: Point, b: Point) => ({ x: a.x - b.x, y: a.y - b.y });
+const angleDistance = (a: number, b: number) =>
+  Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+const angle = (a: Point, b: Point) => Math.atan2(b.y - a.y, b.x - a.x);
+export function positionsFor(count: number): Point[] {
+  if (count === 1) return [{ x: 0, y: 0 }];
+  if (count === 2)
+    return [
+      { x: -145, y: 0 },
+      { x: 145, y: 0 },
+    ];
+  if (count <= 4)
+    return Array.from({ length: count }, (_, i) => ({
+      x: (i - (count - 1) / 2) * 200,
+      y: count === 3 ? (i === 1 ? -65 : 35) : [25, -55, 55, -25][i],
+    }));
+  if (count <= 12)
+    return Array.from({ length: count }, (_, i) => {
+      const t = Math.PI + (i / count) * Math.PI * 2;
+      return { x: Math.cos(t) * 280, y: Math.sin(t) * 135 };
+    });
+  const cols = Math.ceil(Math.sqrt(count));
+  return Array.from({ length: count }, (_, i) => ({
+    x: ((i % cols) - (cols - 1) / 2) * 190 + (Math.floor(i / cols) % 2) * 35,
+    y: (Math.floor(i / cols) - (Math.ceil(count / cols) - 1) / 2) * 170,
+  }));
+}
+function quadratic(a: Point, c: Point, b: Point, t: number): Point {
+  return {
+    x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t * t * b.x,
+    y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * c.y + t * t * b.y,
+  };
+}
+function orientation(a: Point, b: Point, c: Point) {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+export function routesIntersect(a: Route, b: Route): boolean {
+  if (a.loop || b.loop) return false;
+  const samples = (r: Route) =>
+    Array.from({ length: 15 }, (_, i) =>
+      quadratic(r.start, r.control, r.end, i / 14),
+    );
+  const left = samples(a),
+    right = samples(b);
+  for (let i = 1; i < left.length; i++)
+    for (let j = 1; j < right.length; j++)
+      if (
+        orientation(left[i - 1], left[i], right[j - 1]) *
+          orientation(left[i - 1], left[i], right[j]) <
+          -0.001 &&
+        orientation(right[j - 1], right[j], left[i - 1]) *
+          orientation(right[j - 1], right[j], left[i]) <
+          -0.001
+      )
+        return true;
+  return false;
+}
+export function routesFor(positions: Point[], links: VisualLink[]): Route[] {
+  const routes: Route[] = [],
+    ports = positions.map(() => [] as number[]);
+  const boxes: { x: number; y: number; w: number }[] = [];
+  // Reserve primeiro as conexões com menos liberdade; as simples desviam delas.
+  const priority = (link: VisualLink) =>
+    link.from === link.to
+      ? 0
+      : links.some((other) => other.from === link.to && other.to === link.from)
+        ? 1
+        : 2;
+  const ordered = [...links].sort((a, b) => priority(a) - priority(b));
+  for (const link of ordered) {
+    const a = positions[link.from],
+      b = positions[link.to],
+      key = `${link.from}:${link.to}`;
+    const loop = link.from === link.to;
+    if (loop) {
+      const outward =
+        Math.hypot(a.x, a.y) > 1 ? Math.atan2(a.y, a.x) : -Math.PI / 2;
+      const vector = (t: number, r: number) => ({
+        x: Math.cos(t) * r,
+        y: Math.sin(t) * r,
+      });
+      const start = add(a, vector(outward - 0.55, radius)),
+        end = add(a, vector(outward + 0.55, radius + 5));
+      const c1 = add(a, vector(outward - 0.7, 125)),
+        c2 = add(a, vector(outward + 0.7, 125));
+      const label = add(a, vector(outward, 105));
+      routes.push({
+        ...link,
+        key,
+        loop,
+        d: `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${end.x},${end.y}`,
+        start,
+        end,
+        control: c1,
+        label,
+      });
+      ports[link.from].push(outward - 0.55, outward + 0.55);
+      boxes.push({ ...label, w: link.labels.join(", ").length * 8 + 18 });
+      continue;
+    }
+    const delta = difference(b, a),
+      normal = unit({ x: -delta.y, y: delta.x });
+    const reciprocal = links.some(
+      (other) => other.from === link.to && other.to === link.from,
+    );
+    const bends = reciprocal
+      ? [65, 110, 170, 240, 320]
+      : [0, 70, -70, 130, -130, 210, -210, 300, -300];
+    let best: Route | null = null,
+      bestScore = -Infinity;
+    for (const [index, bend] of bends.entries()) {
+      const control = add(
+        { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+        normal,
+        bend,
+      );
+      // Os terminais seguem a tangente da curva, em vez de dividir um ponto horizontal.
+      const start = add(a, unit(difference(control, a)), radius + 2),
+        end = add(b, unit(difference(control, b)), radius + 6);
+      let clearance = 150;
+      for (let sample = 1; sample < 24; sample++) {
+        const p = quadratic(start, control, end, sample / 24);
+        positions.forEach((q, id) => {
+          if (id !== link.from && id !== link.to)
+            clearance = Math.min(
+              clearance,
+              Math.hypot(p.x - q.x, p.y - q.y) - radius,
+            );
+        });
+      }
+      const startAngle = angle(a, start),
+        endAngle = angle(b, end);
+      const portGap = Math.min(
+        Math.PI,
+        ...ports[link.from].map((t) => angleDistance(t, startAngle)),
+        ...ports[link.to].map((t) => angleDistance(t, endAngle)),
+      );
+      let label = quadratic(start, control, end, 0.5),
+        labelScore = -Infinity;
+      const labelWidth = link.labels.join(", ").length * 8 + 18;
+      for (const t of [0.5, 0.4, 0.6, 0.3, 0.7]) {
+        const p = quadratic(start, control, end, t);
+        let score = -Math.abs(t - 0.5) * 8;
+        for (const q of positions)
+          if (
+            Math.abs(p.x - q.x) < labelWidth / 2 + radius + 7 &&
+            Math.abs(p.y - q.y) < radius + 20
+          )
+            score -= 1000;
+        for (const q of boxes)
+          if (
+            Math.abs(p.x - q.x) < (labelWidth + q.w) / 2 + 10 &&
+            Math.abs(p.y - q.y) < 30
+          )
+            score -= 1000;
+        if (score > labelScore) {
+          labelScore = score;
+          label = p;
+        }
+      }
+      const candidate = {
+        ...link,
+        key,
+        loop: false,
+        start,
+        end,
+        control,
+        label,
+        d: `M${start.x},${start.y} Q${control.x},${control.y} ${end.x},${end.y}`,
+      };
+      const crossings =
+        links.length <= 120
+          ? routes.filter((previous) => routesIntersect(candidate, previous))
+              .length
+          : 0;
+      const score =
+        Math.min(clearance, 35) * 4 +
+        (clearance < 8 ? -10000 : 0) +
+        (portGap < 0.4 ? -3000 : 0) +
+        labelScore -
+        index * 3 -
+        crossings * 5000;
+      if (score > bestScore) {
+        bestScore = score;
+        best = candidate;
+      }
+    }
+    if (best) {
+      routes.push(best);
+      ports[link.from].push(angle(a, best.start));
+      ports[link.to].push(angle(b, best.end));
+      boxes.push({ ...best.label, w: link.labels.join(", ").length * 8 + 18 });
+    }
+  }
+  return routes;
+}
+export function initialArrow(
+  position: Point,
+  id: number,
+  routes: Route[],
+): { d: string; angle: number } {
+  const occupied: number[] = [];
+  for (const route of routes) {
+    if (route.from === id) occupied.push(angle(position, route.start));
+    if (route.to === id) occupied.push(angle(position, route.end));
+  }
+  const angles = [
+    Math.PI,
+    -Math.PI / 2,
+    Math.PI / 2,
+    0,
+    -Math.PI * 0.75,
+    Math.PI * 0.75,
+    -Math.PI * 0.25,
+    Math.PI * 0.25,
+  ];
+  let chosen = angles[0],
+    score = -1;
+  for (const candidate of angles) {
+    const gap = Math.min(
+      Math.PI,
+      ...occupied.map((a) => angleDistance(a, candidate)),
+    );
+    if (gap > score) {
+      score = gap;
+      chosen = candidate;
+    }
+  }
+  const vector = { x: Math.cos(chosen), y: Math.sin(chosen) };
+  const start = add(position, vector, 88),
+    end = add(position, vector, radius + 6);
+  return { d: `M${start.x},${start.y} L${end.x},${end.y}`, angle: chosen };
+}

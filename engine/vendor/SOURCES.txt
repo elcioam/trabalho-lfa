@@ -1,0 +1,12 @@
+cJSON 1.7.19 (MIT)
+https://github.com/DaveGamble/cJSON/tree/v1.7.19
+Somente cJSON.c, cJSON.h e LICENSE; fontes oficiais sem alterações.
+
+CivetWeb 1.16 (MIT)
+https://github.com/civetweb/civetweb/tree/v1.16
+Somente cabeçalho C, civetweb.c e os arquivos .inl usados por esta configuração.
+Fontes oficiais sem alterações; engine/src/http_vendor.c adapta os cabeçalhos do compilador.
+Sem OpenSSL/TLS, CGI, Lua, Duktape, zlib, SQLite, C++, WebSocket ou HTTP/2.
+Não há biblioteca externa de autômatos, estruturas de dados ou testes.
+As chamadas de rede/threads do sistema operacional ficam dentro do CivetWeb.
+O alvo automatos-cli não compila nem vincula CivetWeb.
