@@ -1,6 +1,14 @@
 # Guia de uso
 
-[README principal](../README.md) · [Instalação e execução](instalacao.md) · [Índice da documentação](README.md)
+[← Instalação e execução](instalacao.md) · [README principal](../README.md) · [Índice da documentação](README.md) · [Próximo: Fundamentos →](01-fundamentos.md)
+
+## Sumário
+
+1. [Terminal](#terminal)
+2. [Interface web](#interface-web)
+3. [Operações](#operações)
+4. [Exemplos guiados](#exemplos-guiados)
+5. [Preparar arquivos próprios](#preparar-arquivos-próprios)
 
 O terminal e a web trabalham com os mesmos três espaços. **AF1** recebe `automato1` do JSON, **AF2** recebe `automato2` quando ele existe e **Resultado** recebe a saída da operação mais recente. O Resultado pode ser usado diretamente em outra operação ou copiado para AF1 ou AF2. **Restaurar** recupera a versão importada daquele espaço.
 
@@ -11,7 +19,7 @@ O terminal e a web trabalham com os mesmos três espaços. **AF1** recebe `autom
 
 ![Menu do terminal com AF1 carregado e opções numeradas de operação, simulação, arquivos e sessão](imagens/terminal-menu.png)
 
-Digite o número da opção e pressione Enter. **0** volta nos submenus e encerra no menu principal. Ao selecionar operandos, os números **1**, **2** e **3** correspondem a AF1, AF2 e Resultado, quando disponíveis.
+Digite o número da opção e pressione Enter. **0** volta nos submenus e encerra no menu principal. Ao selecionar operandos, os números **1**, **2** e **3** correspondem a AF1, AF2 e Resultado, quando disponíveis (também é possível digitar `AF1`, `AF2`, `RESULT` ou o identificador da operação na API, como `minimize`).
 
 | Opção | Ação | Opção | Ação |
 | --- | --- | --- | --- |
@@ -29,7 +37,7 @@ Digite o número da opção e pressione Enter. **0** volta nos submenus e encerr
 3. Repita **3 → 1** com `bbb`, que é **REJEITADA**, e com `az`, que é **INVÁLIDA** devido ao `z`. Para testar λ, pressione Enter com o campo de palavra vazio.
 4. Use **4 → 1** e informe `examples/palavras.txt` para testar várias linhas. O terminal lista os vereditos e os totais.
 
-**Importar e exportar.** A opção **8** recebe o caminho de um JSON. A opção **5** pede o espaço e o caminho do arquivo a salvar. Um arquivo exportado contém `automato1` na raiz e, ao ser importado, volta em AF1. Para executar uma sequência a partir de um arquivo, use o modo `--script`. [Roteiros JSON](04-formato-e-api.md#47-roteiros-no-terminal---script)
+**Importar e exportar.** A opção **8** recebe o caminho de um JSON. A opção **5** pede o espaço e o caminho do arquivo a salvar. Caminhos colados entre aspas simples ou duplas (como em *Copiar como caminho* no Windows ou ao arrastar um arquivo para o terminal) têm as aspas removidas automaticamente. Um arquivo exportado contém `automato1` na raiz e, ao ser importado, volta em AF1. Para executar uma sequência a partir de um arquivo, use o modo `--script`. [Roteiros JSON](04-formato-e-api.md#47-roteiros-no-terminal---script)
 
 ## Interface web
 
@@ -121,3 +129,5 @@ Salve **JSON em UTF-8**. Declare `automato1` e, se quiser, `automato2`. Cada aut
 Para o **TXT**, escreva uma palavra por linha em UTF-8. Uma linha vazia testa λ. Se o arquivo termina após a quebra de linha da última palavra, essa quebra por si só não adiciona outro teste. Os espaços são tratados como parte da entrada.
 
 [Exemplo completo de JSON, regras de validação e limites](04-formato-e-api.md)
+
+[← Instalação e execução](instalacao.md) · [Índice da documentação](README.md) · [Próximo: Fundamentos →](01-fundamentos.md)

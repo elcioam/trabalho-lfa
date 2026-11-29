@@ -309,13 +309,20 @@ Esse desenho garante que um erro nunca deixa a sessão pela metade. Os testes de
 
 O terminal é um **cliente da mesma API**. A função `call` monta um `cJSON`, serializa, chama `app_request` e interpreta a resposta, como faria o navegador.
 
-| Modo | Comando | Comportamento |
+| Modo / flag | Comando | Comportamento |
 | --- | --- | --- |
-| Menu | `automatos-cli.exe` | Menu numerado. [Guia do terminal](uso.md#terminal) |
-| Menu com arquivo | `automatos-cli.exe --cli arquivo.json` | Importa e abre o menu |
+| Menu | `automatos-cli.exe` | Menu numerado (logs detalhados desligados por padrão). [Guia do terminal](uso.md#terminal) |
+| Menu com arquivo | `automatos-cli.exe --cli arquivo.json` | Importa o arquivo e abre o menu (`--cli` sem arquivo equivale ao modo padrão) |
 | Roteiro | `automatos-cli.exe --script roteiro.json` | Executa uma lista de `{path, body}` e imprime uma resposta JSON por linha. Termina com código ≠ 0 se algum passo falhar. |
+| Logs do motor | `--verbose` | Ativa a impressão de `[MOTOR][tipo] …` em `stderr` já na inicialização (também alternável pela opção **10** do menu) |
+| Limite de estados | `--max-states N` | Configura o limite de estados por autômato (1 a 1.024, padrão 512) |
+| Ajuda | `--help` ou `-h` | Imprime o resumo de uso e encerra com código 0 |
 
-Detalhes de robustez em `input` ([cli.c:8](../engine/src/cli.c#L8)): cada leitura consome exatamente uma linha, recusa linhas longas demais e bytes NUL e remove o `\r` de CRLF. Uma entrada inválida não "vaza" para o próximo comando. Textos vindos do arquivo, como a descrição, são impressos **escapados** como JSON, para que caracteres de controle não alterem o console.
+Detalhes de robustez e usabilidade em [cli.c](../engine/src/cli.c):
+- `input` ([cli.c:8](../engine/src/cli.c#L8)): cada leitura consome exatamente uma linha, recusa linhas longas demais e bytes NUL e remove o `\r` de CRLF. Uma entrada inválida não "vaza" para o próximo comando.
+- `file_path` ([cli.c:111](../engine/src/cli.c#L111)): remove aspas simples ou duplas ao redor do caminho informado, permitindo colar caminhos copiados do Explorador de Arquivos.
+- `select_slot` e `select_operation` ([cli.c:90](../engine/src/cli.c#L90), [cli.c:151](../engine/src/cli.c#L151)): além dos números do menu, aceitam os identificadores da API (`AF1`, `AF2`, `RESULT`, `minimize`, `determinize`, etc.).
+- Textos vindos do arquivo, como a descrição e palavras inválidas de um `.txt`, são impressos **escapados** como JSON, para que caracteres de controle não alterem o console.
 
 ---
 
@@ -323,13 +330,14 @@ Detalhes de robustez em `input` ([cli.c:8](../engine/src/cli.c#L8)): cada leitur
 
 | Aspecto | Decisão |
 | --- | --- |
-| Endereço | Escuta só em `127.0.0.1:<porta>` |
+| Endereço | Escuta só em `127.0.0.1:<porta>` (configurável com `--port N`, padrão `8080`) |
 | Threads | `num_threads = 1`. As requisições são atendidas uma por vez, então a sessão não precisa de mutex. |
-| Arquivos estáticos | `document_root = frontend/dist`, sem listagem de diretório |
+| Arquivos estáticos | `document_root = frontend/dist` (configurável com `--web CAMINHO`), sem listagem de diretório |
+| Limite de estados | Configurável na inicialização com `--max-states N` (1 a 1.024, padrão 512) |
 | `/api/*` | `handler` lê o corpo inteiro e chama `app_request` |
 | Proteções | Recusa `Host` diferente de `127.0.0.1:porta`/`localhost:porta` (403) e `Origin` de outra página (403). Exige `Content-Length` (411). Recusa corpo acima de 2 MiB (413) e byte NUL. |
 | Recursos desligados | SSL, CGI, cache, Lua, WebSocket e HTTP/2 não são compilados |
-| Encerrar | Enter ou Ctrl+C no terminal do servidor |
+| Encerrar | Enter, `EOF` em `stdin` ou Ctrl+C (`SIGINT`/`SIGTERM`). Processos iniciados em segundo plano devem manter `stdin` aberto. |
 
 As verificações de `Host` e `Origin` restringem o uso da API ao endereço local configurado e rejeitam requisições do navegador com outra origem.
 

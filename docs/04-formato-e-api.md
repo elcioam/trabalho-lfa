@@ -166,6 +166,7 @@ O servidor escuta somente em `127.0.0.1`. Todos os corpos são JSON e as respost
 - Operações unárias: omita `source2` ou use `""`.
 - Em `complete`, `source2` é **opcional** e indica o espaço cujo alfabeto será acrescentado.
 - `source1`/`source2` aceitam `AF1`, `AF2` ou `RESULT`.
+- Em `POST /api/file-test`, erros em linhas individuais não falham a requisição (status `200`): cada item de `result.rows` traz `{"line": 1, "word": "abba", "valid": true, "accepted": true}` quando válida ou `{"line": 5, "word": "az", "valid": false, "error": {"code": "INVALID_WORD", "message": "...", "path": "word"}}` quando inválida.
 
 ### Resposta de sucesso
 
@@ -240,21 +241,31 @@ O Vite encaminha `/api` para o servidor C em `127.0.0.1:8080`. [Como iniciar os 
 
 ## 4.5 Rastro (`trace`)
 
-Em uma simulação individual, `trace` registra a palavra, a aceitação e um vetor `events`. Uma operação sobre autômatos registra os operandos e o resultado disponíveis no momento da execução. O exemplo abaixo é um evento que consome `a` em um AFD de um estado com laço.
+O campo `trace` da resposta guarda um envelope com a operação executada (`"word_test"` na simulação individual ou o identificador da operação em `/api/operation`), cópias dos autômatos envolvidos no momento da execução (`source1`, `source2`, `result`) e o vetor `events`. Na simulação de palavra, a raiz de `trace` também traz `word` e `accepted`.
 
 ```json
 {
-  "kind": "word_step",
-  "message": "Passo 1: consumir 'a' e aplicar fecho-λ → {q}.",
-  "before": [0],
-  "after": [0],
-  "edges": [0],
-  "symbol": "a",
-  "state": -1,
-  "left": -1,
-  "right": -1,
-  "position": 1,
-  "marked": false
+  "operation": "word_test",
+  "source1": { "type": "AFD", "complete": true, "definition": { "...": "..." }, "nodes": ["..."], "edges": ["..."] },
+  "source2": null,
+  "result": null,
+  "word": "a",
+  "accepted": true,
+  "events": [
+    {
+      "kind": "word_step",
+      "message": "Passo 1: consumir 'a' e aplicar fecho-λ → {q}.",
+      "before": [0],
+      "after": [0],
+      "edges": [0],
+      "symbol": "a",
+      "state": -1,
+      "left": -1,
+      "right": -1,
+      "position": 1,
+      "marked": false
+    }
+  ]
 }
 ```
 
@@ -348,6 +359,7 @@ Esse modo é útil para reproduzir exatamente uma sequência de operações e pa
 | `INVALID_TRANSITION` | importação | Tripla malformada, estado ou símbolo inexistente |
 | `DUPLICATE_TRANSITION` | importação | Tripla repetida |
 | `STATE_LIMIT`, `ALPHABET_LIMIT`, `EDGE_LIMIT` | importação/operação | Limite de estados, símbolos ou transições |
+| `INVALID_STATE_LIMIT` | inicialização | Valor de `--max-states` fora da faixa de 1 a 1.024 |
 | `INVALID_WORD` | teste | Símbolo fora do alfabeto (informa a posição) |
 | `WORD_LIMIT`, `BATCH_LIMIT` | teste | Palavra longa demais ou TXT com mais de 1.000 linhas |
 | `TRACE_LIMIT` | teste/operação | Rastro excedeu o limite |

@@ -2,6 +2,14 @@
 
 [README principal](../README.md) · [Guia de uso](uso.md) · [Índice da documentação](README.md)
 
+## Sumário
+
+1. [Windows](#windows)
+2. [Linux e macOS](#linux-e-macos)
+3. [Limite de estados](#limite-de-estados)
+4. [Desenvolvimento e testes](#desenvolvimento-e-testes)
+5. [Problemas comuns](#problemas-comuns)
+
 | Quero executar | Ferramentas |
 | --- | --- |
 | **Terminal em C** | CMake, um compilador C11 e a ferramenta de compilação usada pelo CMake. No guia para Windows, são usados GCC e `mingw32-make`. |
@@ -26,7 +34,7 @@ A raiz é a pasta que contém `CMakeLists.txt`, `iniciar-terminal.cmd`, `engine`
 
 Para a **interface web** ou os testes em JavaScript, instale Node.js 24 LTS com npm antes de abrir o PowerShell em que fará a compilação. [Download oficial do Node.js](https://nodejs.org/en/download)
 
-Se `cmake`, `gcc` e `mingw32-make` já funcionam no PowerShell, use essa instalação e siga para a execução. Os comandos do guia usam CMake 3.20 ou posterior.
+Se `cmake`, `gcc` e `mingw32-make` já funcionam no PowerShell, use essa instalação e siga para a execução. O `CMakeLists.txt` exige CMake 3.16 ou superior, e o comando `ctest --test-dir` usado nos testes requer CMake 3.20 ou posterior.
 
 1. Em Windows x64, instale o **MSYS2** e abra **MSYS2 UCRT64** pelo menu Iniciar. [Instalador oficial do MSYS2](https://www.msys2.org/)
 2. Na janela **MSYS2 UCRT64**, instale CMake, GCC e Make com um comando. Confirme a instalação quando o MSYS2 solicitar. [CMake UCRT64](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-cmake) · [GCC UCRT64](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-gcc) · [Make UCRT64](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-make)
@@ -152,3 +160,5 @@ Para executar a suíte C, compile em `build` com `LFA_MEMORY_TESTS=ON` e use `ct
 | Uma operação excede a quantidade de estados | Encerre a sessão após exportar o que quiser guardar e reinicie com um valor maior em `--max-states`. |
 | Uma operação está bloqueada | Confira os operandos, a presença de λ, a completude e os alfabetos. [Pré-condições das operações](uso.md#operações) |
 | Uma palavra excede o limite do rastro | Use o teste em lote com a palavra em um TXT. O modo em lote calcula a aceitação sem gerar o passo a passo. |
+
+[README principal](../README.md) · [Índice da documentação](README.md) · [Próximo: Guia de uso →](uso.md)

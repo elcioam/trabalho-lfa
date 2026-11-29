@@ -121,7 +121,7 @@ A palavra inteira é **validada antes** da simulação. Assim, `az` é **inváli
 | `move` | `automaton_move` em [automaton.c:172](../engine/src/automaton.c#L172) |
 | Mensagem de símbolo inválido | `invalid_word` em [automaton.c:231](../engine/src/automaton.c#L231) |
 
-`automaton_closure` e `automaton_move` recebem, opcionalmente, um vetor `used`. Quando há rastro, eles anotam o **ID** de cada transição percorrida. A interface usa esses IDs para acender exatamente as setas do grafo que participaram do passo. Sem rastro (teste em lote), os vetores são `NULL` e nada é anotado.
+`automaton_closure` e `automaton_move` recebem, opcionalmente, um vetor `used`. Quando há rastro, eles anotam o **ID** de cada transição percorrida (`automaton_move` percorre `edges[]` de `0` a `edge_count − 1` para preservar a ordem original dos IDs). A interface usa esses IDs para acender exatamente as setas do grafo que participaram do passo. Sem rastro (teste em lote e construções), os vetores são `NULL` e `automaton_move` percorre diretamente as listas de adjacência `head[q]`.
 
 | Evento | Campos preenchidos |
 | --- | --- |
@@ -572,7 +572,7 @@ Interpretação: `M0` = "não terminou em b", `M1` = "terminou em exatamente um 
 
 Os nomes `M0`, `M1`, … guardam em `origins[]` os membros da classe, como `{A, B}`.
 
-Cada rodada percorre O(n²·k) pares e símbolos. Na rodada `r`, ficam marcados todos os pares distinguíveis por palavras de comprimento ≤ `r`, e a menor palavra que distingue dois estados tem comprimento < n. Há no máximo n rodadas úteis, com custo total de **O(n³·k)** e memória **O(n²)** para a tabela. O rastro detalha até 8.192 marcas, resume as demais e apresenta todas as classes de equivalência.
+Cada rodada percorre O(n²·k) pares e símbolos. Na rodada `r`, ficam marcados todos os pares distinguíveis por palavras de comprimento ≤ `r`, e a menor palavra que distingue dois estados tem comprimento < n. Há no máximo n rodadas úteis, com custo total de **O(n³·k)** e memória **O(n²)** para a tabela. O rastro detalha até 8.192 marcas (trocando nomes de estados por índices quando os quatro rótulos do passo somam mais de `2 · LFA_MAX_NAME` = 256 bytes, para preservar o limite de 32 MiB), resume as demais em `distinguishable_summary` e apresenta todas as classes de equivalência.
 
 ---
 
