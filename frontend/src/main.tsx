@@ -22,6 +22,8 @@ const names: Record<Slot, string> = {
   AF2: "AF2",
   RESULT: "Resultado",
 };
+const alphabetText = (symbols: string[]) =>
+  symbols.length ? `{${symbols.join(", ")}}` : "∅";
 const examples = [
   {
     title: "AFN-λ · contém pelo menos um a",
@@ -59,7 +61,9 @@ const explanations: Record<string, string> = {
   minimize:
     "Descarta inalcançáveis, marca pares distinguíveis e reúne estados equivalentes de um AFD completo.",
   union:
-    "Um novo inicial permite seguir qualquer um dos operandos por λ. Basta um deles aceitar a palavra.",
+    "Gera um AFD por pares. Um par é final quando pelo menos um componente é final. Use dois AFDs completos com o mesmo alfabeto.",
+  union_epsilon:
+    "Cria um inicial com transições λ para os dois operandos. Aceita AFNs e alfabetos diferentes e gera um AFN-λ.",
   intersection:
     "Cada estado é um par. A palavra é aceita se os dois componentes terminarem em estados finais.",
   difference:
@@ -67,6 +71,8 @@ const explanations: Record<string, string> = {
   complement:
     "Inverte os estados finais de um AFD completo. O universo considerado é Σ*, para o alfabeto exibido.",
 };
+// Envia o texto importado sem reconstruir o JSON para que o C confira suas chaves.
+// Envia dados em JSON à aplicação C e transforma erros da resposta em mensagens da interface.
 async function api(path: string, body?: unknown): Promise<Response> {
   const response = await fetch(
     `/api/${path}`,
@@ -93,6 +99,16 @@ async function api(path: string, body?: unknown): Promise<Response> {
     );
   return data;
 }
+// Lê arquivos como UTF-8 e sinaliza problemas de codificação antes de enviá-los.
+async function readUtf8(file: File) {
+  const bytes = await file.arrayBuffer();
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Error("O arquivo tem bytes inválidos. Salve-o com a codificação UTF-8 e tente novamente.");
+  }
+}
+// Mostra os estados e as transições recebidos do motor em formato tabular.
 function AutomatonTable({ automaton }: { automaton: Automaton }) {
   return (
     <div className="tables">
@@ -143,6 +159,7 @@ function AutomatonTable({ automaton }: { automaton: Automaton }) {
     </div>
   );
 }
+// Interpreta os IDs do evento no autômato correspondente à fotografia do rastro.
 function eventStructure(trace: Trace, event: TraceEvent) {
   const label = (automaton: Automaton | null, id: number) =>
     id < 0 ? "—" : (automaton?.nodes[id]?.label ?? String(id));
@@ -150,12 +167,13 @@ function eventStructure(trace: Trace, event: TraceEvent) {
     return `(${label(trace.source1, event.left)}, ${label(trace.source2, event.right)}) → ${label(trace.result, event.state)}`;
   if (event.kind === "distinguishable")
     return `(${label(trace.source1, event.left)}, ${label(trace.source1, event.right)}) · marcado`;
-  const reference =
-    event.kind === "union_operand" || event.kind === "initial_link"
-      ? trace.result
-      : trace.source1;
+  const reference = ["initial_link", "union_operand"].includes(event.kind)
+    ? trace.result
+    : trace.source1;
   if (event.after.length)
     return `{ ${event.after.map((id) => label(reference, id)).join(", ")} }`;
+  if (["word_step", "word_result", "subset", "subset_transition", "epsilon_transition"].includes(event.kind))
+    return "∅";
   if (event.state >= 0)
     return label(trace.result ?? trace.source1, event.state);
   return "—";
@@ -180,14 +198,16 @@ const operationGroups = [
     ],
   },
   {
-    title: "Combinar dois autômatos",
+    title: "Combinar dois AFDs",
     items: [
-      ["union", "União"],
+      ["union", "União de AFDs"],
       ["intersection", "Interseção"],
       ["difference", "Diferença"],
     ],
   },
+  { title: "Outras construções", items: [["union_epsilon", "União via λ"]] },
 ];
+const binaryOperations = ["union", "intersection", "difference", "union_epsilon"];
 const operationLabel = (id: string) =>
   operationGroups.flatMap((g) => g.items).find((i) => i[0] === id)?.[1] ?? id;
 function Icon({ name }: { name: string }) {
@@ -244,6 +264,9 @@ function Icon({ name }: { name: string }) {
         <path d="M12 3v13m-4-4 4 4 4-4M4 17v4h16v-4" />
       </>
     ),
+    file: <path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6" />,
+    paste: <path d="M9 5H6v16h12V5h-3M9 3h6v4H9zM9 12h6m-6 4h6" />,
+    arrow: <path d="M5 12h14m-5-5 5 5-5 5" />,
   };
   return (
     <svg
@@ -261,6 +284,7 @@ function Icon({ name }: { name: string }) {
     </svg>
   );
 }
+// Coordena sessão, painéis, seleção de operandos e reprodução dos eventos retornados pelo C.
 function App() {
   const [state, setState] = useState<State | null>(null),
     [trace, setTrace] = useState<Trace | null>(null);
@@ -284,20 +308,32 @@ function App() {
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
   const upload = useRef<HTMLInputElement>(null),
+    uploadButton = useRef<HTMLButtonElement>(null),
     wordsFile = useRef<HTMLInputElement>(null),
     actionRef = useRef<HTMLButtonElement | null>(null);
-  const binary = ["union", "intersection", "difference"].includes(operation);
+  const confirmImport = useRef<HTMLButtonElement>(null);
+  const [pendingImport, setPendingImport] = useState<{ name: string; data: File | string } | null>(null);
+  const [pasteMode, setPasteMode] = useState(false);
+  const [jsonDraft, setJsonDraft] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const [importError, setImportError] = useState("");
+  const [exportFeedback, setExportFeedback] = useState<{ text: string; failed?: boolean } | null>(null);
+  const loadedSlots = (Object.keys(names) as Slot[]).filter((id) => state?.slots[id]);
+  const binary = binaryOperations.includes(operation);
   const useSecond = binary || operation === "complete";
   const operand2 = useSecond ? second : "";
+  // As pré-condições vêm da resposta do motor para esta combinação de operandos.
   const available = state?.availability.find(
     (a) =>
       a.operation === operation && a.source1 === slot && a.source2 === operand2,
   );
   const event = trace?.events[cursor];
   const inTrace = mode === "trace" && !!trace;
+  // Durante a reprodução, usa o autômato da época da execução em vez do espaço atual.
   const shown = inTrace
     ? (trace[snapshot] ?? trace.source1)
     : state?.slots[slot];
+  // Seleciona IDs para desenhar o destaque. Os conjuntos já foram calculados no C.
   const active =
     inTrace && event
       ? snapshot === "source1"
@@ -318,7 +354,7 @@ function App() {
           ? event.kind === "product_pair"
             ? [event.right]
             : []
-          : ["union_operand", "initial_link"].includes(event.kind)
+          : ["initial_link", "union_operand"].includes(event.kind)
             ? event.after
             : event.state >= 0
               ? [event.state]
@@ -328,11 +364,15 @@ function App() {
     inTrace && trace.operation === "word_test" && snapshot === "source1"
       ? event?.edges
       : [];
+  // A aplicação é a fonte do estado. A tela substitui os dados após uma resposta válida.
   const consume = (data: Response) => {
     setState(data.state);
     setTrace(data.trace);
     setOnline(true);
   };
+  useEffect(() => {
+    if (pendingImport && drawer === "files") confirmImport.current?.focus();
+  }, [pendingImport, drawer]);
   useEffect(() => {
     void api("state")
       .then((data) => {
@@ -343,6 +383,7 @@ function App() {
   }, []);
   useEffect(() => {
     if (!playing || !trace) return;
+    // Reproduzir avança pelos eventos já recebidos, sem executar a operação de novo.
     const timer = window.setInterval(
       () =>
         setCursor((i) => {
@@ -366,7 +407,8 @@ function App() {
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, []);
-  async function run(path: string, body?: unknown) {
+  // Centraliza carregamento, mensagens de erro e atualização da tela a partir da API.
+  async function run(path: string, body?: unknown, onError: (message: string) => void = setError) {
     setBusy(true);
     setError("");
     setNotice("");
@@ -377,41 +419,73 @@ function App() {
         setBatch(null);
       return data;
     } catch (e) {
-      setError((e as Error).message);
+      onError((e as Error).message);
       return null;
     } finally {
       setBusy(false);
     }
   }
+  // Abre ou fecha um painel e guarda o botão que deve recuperar o foco.
   function toggle(panel: Drawer, e?: React.MouseEvent<HTMLButtonElement>) {
     if (e) actionRef.current = e.currentTarget;
     setDrawer(drawer === panel ? null : panel);
   }
+  // Volta à vista do autômato quando o usuário escolhe outro espaço.
   function chooseSlot(next: Slot) {
     setSlot(next);
     setMode("automaton");
     setPlaying(false);
     setBatch(null);
   }
-  async function importText(text: string) {
-    const data = await run("import", text);
+  // Lê a entrada confirmada e deixa o motor validar o formato e substituir a sessão.
+  async function importText(input: { name: string; data: File | string }) {
+    setImportError("");
+    setBusy(true);
+    let contents: string;
+    try {
+      contents = typeof input.data === "string" ? input.data : await readUtf8(input.data);
+    } catch (e) {
+      setImportError((e as Error).message);
+      setBusy(false);
+      return;
+    }
+    const data = await run("import", contents, setImportError);
     if (data) {
       setSlot("AF1");
+      setSecond("");
       setMode("automaton");
       setPlaying(false);
       setCursor(0);
       setDrawer(null);
-      setNotice("Autômatos carregados.");
+      setPendingImport(null);
+      setPasteMode(false);
+      setJsonDraft("");
+      setExportFeedback(null);
+      setNotice(`${data.state.slots.AF2 ? "Dois autômatos importados" : "Autômato importado"} · ${input.name}`);
     }
   }
-  async function importFile(file?: File) {
-    if (!file) return;
-    try {
-      await importText(await file.text());
-    } catch (e) {
-      setError((e as Error).message);
+  // Faz as verificações de tamanho e extensão usadas pela seleção de arquivo e prepara a prévia.
+  function prepareFile(files: FileList | null) {
+    if (busy || !files?.length) return;
+    setImportError("");
+    setPendingImport(null);
+    setPasteMode(false);
+    if (files.length !== 1) {
+      setImportError("Selecione um arquivo JSON por vez.");
+      return;
     }
+    const file = files[0];
+    if (!/\.json$/i.test(file.name)) {
+      setImportError("Selecione um arquivo com extensão .json.");
+      return;
+    }
+    if (state && file.size > state.limits.bodyBytes) {
+      setImportError(`O arquivo excede o limite de ${state.limits.bodyBytes / 1024 ** 2} MiB.`);
+      return;
+    }
+    setPendingImport({ name: file.name, data: file });
   }
+  // Pede a decisão ao motor e inicia a reprodução do rastro recebido.
   async function testWord(value = word, source = slot) {
     const data = await run("word-test", { source, word: value });
     if (data) {
@@ -425,6 +499,7 @@ function App() {
       setPlaying(false);
     }
   }
+  // Executa a operação escolhida e abre o rastro na vista do Resultado.
   async function execute() {
     const data = await run("operation", {
       operation,
@@ -438,15 +513,21 @@ function App() {
       setMode("trace");
       setSnapshot("result");
       setDrawer(null);
-      setNotice(`${operationLabel(operation)} concluída.`);
+      setNotice("Novo autômato na aba Resultado.");
     }
   }
+  // Envia o texto completo do TXT e mostra as decisões por linha no painel de detalhes.
   async function testFile(file?: File) {
     if (!file) return;
+    if (state && file.size > state.limits.bodyBytes) {
+      setError("O arquivo excede o limite de 2 MiB.");
+      return;
+    }
+    setBusy(true);
     try {
       const data = await run("file-test", {
         source: slot,
-        content: await file.text(),
+        content: await readUtf8(file),
       });
       if (data?.result) {
         setBatch(data.result);
@@ -456,20 +537,27 @@ function App() {
       }
     } catch (e) {
       setError((e as Error).message);
+      setBusy(false);
     }
   }
-  async function download() {
-    const data = await run("export", { sources: [slot] });
-    for (const file of data?.result?.files ?? []) {
-      const url = URL.createObjectURL(
-          new Blob([file.content], { type: "application/json" }),
-        ),
-        link = document.createElement("a");
-      link.href = url;
-      link.download = file.name;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
+  // Transforma o JSON retornado pelo motor em download e libera a URL temporária.
+  async function download(source: Slot, fromDrawer = false) {
+    setExportFeedback(null);
+    const data = await run("export", { sources: [source] }, (text) => {
+      if (fromDrawer) setExportFeedback({ text, failed: true });
+      else setError(text);
+    });
+    const file = data?.result?.files?.[0];
+    if (!file) return;
+    const url = URL.createObjectURL(new Blob([file.content], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = source === "RESULT" ? "resultado.json" : file.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const text = `Download iniciado: ${link.download}`;
+    if (fromDrawer) setExportFeedback({ text });
+    else setNotice(text);
   }
   const pageStart = Math.floor(cursor / 20) * 20;
   return (
@@ -485,6 +573,7 @@ function App() {
         <nav className="main-nav" aria-label="Ferramentas">
           <button
             className={drawer === "files" ? "selected" : ""}
+            aria-expanded={drawer === "files"}
             onClick={(e) => toggle("files", e)}
           >
             <Icon name="files" />
@@ -492,6 +581,7 @@ function App() {
           </button>
           <button
             className={drawer === "operations" ? "selected" : ""}
+            aria-expanded={drawer === "operations"}
             onClick={(e) => toggle("operations", e)}
           >
             <Icon name="operations" />
@@ -499,6 +589,7 @@ function App() {
           </button>
           <button
             className={drawer === "inspect" ? "selected" : ""}
+            aria-expanded={drawer === "inspect"}
             onClick={(e) => toggle("inspect", e)}
           >
             <Icon name="inspect" />
@@ -519,6 +610,17 @@ function App() {
         </div>
       </header>
       <div className="workspace">
+        {drawer && (
+          <button
+            className="drawer-backdrop"
+            aria-label="Fechar painel lateral"
+            tabIndex={-1}
+            onClick={() => {
+              setDrawer(null);
+              actionRef.current?.focus();
+            }}
+          />
+        )}
         {drawer && (
           <aside
             className="drawer"
@@ -554,25 +656,34 @@ function App() {
               {drawer === "files" && (
                 <>
                   <h3 className="heading-help">
-                    Importar JSON{" "}
+                    Importar JSON
                     <Info label="Importar autômatos">
-                      Um arquivo com automato1 e, opcionalmente, automato2. Uma
-                      nova importação substitui a sessão atual.
+                      O JSON deve conter automato1; automato2 é opcional. Cada autômato pode ter sua própria descricao (ao final do objeto). A ordem das chaves é livre.
                     </Info>
                   </h3>
                   <button
-                    className="upload-area"
+                    ref={uploadButton}
+                    className={`upload-area ${dragging ? "is-dragging" : ""}`}
                     disabled={busy}
                     onClick={() => upload.current?.click()}
-                    onDragOver={(e) => e.preventDefault()}
+                    onDragOver={(e) => {
+                      if (!e.dataTransfer.types.includes("Files")) return;
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "copy";
+                      setDragging(true);
+                    }}
+                    onDragLeave={() => setDragging(false)}
                     onDrop={(e) => {
                       e.preventDefault();
-                      if (!busy) void importFile(e.dataTransfer.files[0]);
+                      setDragging(false);
+                      prepareFile(e.dataTransfer.files);
                     }}
                   >
-                    <Icon name="upload" />
-                    <strong>Selecionar arquivo JSON</strong>
-                    <span>ou arraste o arquivo para cá</span>
+                    <span className="upload-icon"><Icon name="upload" /></span>
+                    <span>
+                      <strong>Escolher arquivo .json</strong>
+                      <small>ou solte o arquivo aqui</small>
+                    </span>
                   </button>
                   <input
                     hidden
@@ -580,20 +691,132 @@ function App() {
                     type="file"
                     accept=".json,application/json"
                     onChange={(e) => {
-                      void importFile(e.target.files?.[0]);
+                      prepareFile(e.target.files);
                       e.target.value = "";
                     }}
                   />
+                  <button
+                    className="paste-toggle"
+                    aria-expanded={pasteMode}
+                    disabled={busy}
+                    onClick={() => {
+                      setPasteMode(!pasteMode);
+                      setPendingImport(null);
+                      setImportError("");
+                    }}
+                  >
+                    <Icon name="paste" />
+                    {pasteMode ? "Fechar editor JSON" : "Colar JSON"}
+                  </button>
+                  {(pasteMode || pendingImport) && (
+                    <div className="import-preview">
+                      {pasteMode ? (
+                        <textarea
+                          autoFocus
+                          aria-label="Conteúdo JSON"
+                          placeholder={'{ "automato1": { … } }'}
+                          spellCheck={false}
+                          value={jsonDraft}
+                          disabled={busy}
+                          onChange={(e) => {
+                            setJsonDraft(e.target.value);
+                            setImportError("");
+                          }}
+                        />
+                      ) : pendingImport && (
+                        <div className="pending-file">
+                          <Icon name="file" />
+                          <strong title={pendingImport.name}>{pendingImport.name}</strong>
+                          <button
+                            aria-label="Remover seleção"
+                            disabled={busy}
+                            onClick={() => {
+                              setPendingImport(null);
+                              setImportError("");
+                              uploadButton.current?.focus();
+                            }}
+                          ><Icon name="close" /></button>
+                        </div>
+                      )}
+                      {loadedSlots.length > 0 && (
+                        <p className="import-hint">A importação substitui os autômatos da sessão.</p>
+                      )}
+                      <button
+                        ref={confirmImport}
+                        className="primary full"
+                        disabled={busy || (pasteMode && !jsonDraft.trim())}
+                        onClick={() =>
+                          void importText(pendingImport ?? { name: "JSON colado", data: jsonDraft })
+                        }
+                      >
+                        {busy ? "Importando…" : "Importar"}
+                      </button>
+                    </div>
+                  )}
+                  {importError && <p className="file-feedback failed" role="alert">{importError}</p>}
+                  {loadedSlots.some((id) => state?.slots[id]?.definition.descricao !== undefined) && (
+                    <details className="file-description">
+                      <summary>Descrições dos autômatos</summary>
+                      {loadedSlots.map((id) => {
+                        const text = state?.slots[id]?.definition.descricao;
+                        return text === undefined ? null : (
+                          <p key={id}>
+                            <strong>{names[id]}:</strong> {text}
+                          </p>
+                        );
+                      })}
+                    </details>
+                  )}
+
+                  {loadedSlots.length > 0 && (
+                    <>
+                      <h3 className="heading-help">
+                        Exportar JSON
+                        <Info label="Exportar JSON">
+                          Cada botão baixa um arquivo que pode ser importado novamente.
+                        </Info>
+                      </h3>
+                      <div className="export-list">
+                        {loadedSlots.map((id) => (
+                          <button
+                            key={id}
+                            aria-label={`Baixar JSON de ${names[id]}`}
+                            disabled={busy}
+                            onClick={() => void download(id, true)}
+                          >
+                            <strong>{names[id]}</strong>
+                            <small>{state?.slots[id]?.type}</small>
+                            <Icon name="download" />
+                          </button>
+                        ))}
+                      </div>
+                      {exportFeedback && (
+                        <p className={`file-feedback ${exportFeedback.failed ? "failed" : ""}`}
+                          role={exportFeedback.failed ? "alert" : "status"}>
+                          {exportFeedback.text}
+                        </p>
+                      )}
+                    </>
+                  )}
                   <h3>Exemplos</h3>
                   <div className="example-list">
                     {examples.map((example, i) => (
                       <div className="example-row" key={i}>
                         <button
                           disabled={busy}
-                          onClick={() => importText(example.data)}
+                          onClick={() => {
+                            const input = { name: example.title, data: example.data };
+                            if (!loadedSlots.length) {
+                              void importText(input);
+                              return;
+                            }
+                            setPasteMode(false);
+                            setImportError("");
+                            setPendingImport(input);
+                          }}
                         >
                           {example.title}
-                          <span>↗</span>
+                          <span><Icon name="arrow" /></span>
                         </button>
                         <Info label={example.title}>{example.detail}</Info>
                       </div>
@@ -650,11 +873,7 @@ function App() {
                             onClick={() => {
                               setOperation(id);
                               setSecond(
-                                [
-                                  "union",
-                                  "intersection",
-                                  "difference",
-                                ].includes(id) && state?.slots.AF2
+                                binaryOperations.includes(id) && state?.slots.AF2
                                   ? "AF2"
                                   : "",
                               );
@@ -760,10 +979,12 @@ function App() {
                         {inTrace ? "Autômato da execução" : names[slot]} ·{" "}
                         {shown.type}
                       </h3>
+                      {shown.definition.descricao && (
+                        <p className="muted">{shown.definition.descricao}</p>
+                      )}
                       <p className="muted">
-                        Σ = {"{"}
-                        {shown.definition.alfabeto.join(", ") || "∅"}
-                        {"}"} · {shown.nodes.length} estados ·{" "}
+                        Σ = {alphabetText(shown.definition.alfabeto)} ·{" "}
+                        {shown.nodes.length} estados ·{" "}
                         {shown.edges.length} transições
                       </p>
                       <AutomatonTable automaton={shown} />
@@ -848,14 +1069,24 @@ function App() {
                     <>
                       <h3>Palavras · {names[batchSource]}</h3>
                       <p className="muted">
-                        {batch.total} testes · {batch.accepted} aceitas ·{" "}
-                        {batch.rejected} rejeitadas · {batch.invalid} inválidas
+                        Total {batch.total} · Aceitas {batch.accepted} ·{" "}
+                        Rejeitadas {batch.rejected} · Inválidas {batch.invalid}
                       </p>
                       <div className="batch-list">
-                        {batch.rows.map((row) => (
+                        {batch.rows.map((row) => !row.valid ? (
+                          <details key={row.line}>
+                            <summary className="batch-row">
+                              <code>{row.line}</code>
+                              <strong>{JSON.stringify(row.word)}</strong>
+                              <span className="invalid">Inválida</span>
+                            </summary>
+                            <p className="batch-error">{row.error?.message}</p>
+                          </details>
+                        ) : (
                           <button
                             key={row.line}
-                            disabled={!row.valid || busy}
+                            className="batch-row"
+                            disabled={busy}
                             onClick={() => {
                               setWord(row.word);
                               void testWord(row.word, batchSource);
@@ -863,21 +1094,8 @@ function App() {
                           >
                             <code>{row.line}</code>
                             <strong>{row.word || "λ"}</strong>
-                            <span
-                              className={
-                                !row.valid
-                                  ? "invalid"
-                                  : row.accepted
-                                    ? "accepted"
-                                    : "rejected"
-                              }
-                              title={row.error?.message}
-                            >
-                              {!row.valid
-                                ? "Inválida"
-                                : row.accepted
-                                  ? "Aceita"
-                                  : "Rejeitada"}
+                            <span className={row.accepted ? "accepted" : "rejected"}>
+                              {row.accepted ? "Aceita" : "Rejeitada"}
                             </span>
                           </button>
                         ))}
@@ -921,12 +1139,13 @@ function App() {
             </div>
             <button
               className="export-button"
-              aria-label="Exportar autômato"
+              aria-label={`Baixar JSON de ${names[slot]}`}
+              title={`Baixar JSON de ${names[slot]}`}
               disabled={busy || !state?.slots[slot]}
-              onClick={download}
+              onClick={() => void download(slot)}
             >
               <Icon name="download" />
-              <span>Exportar</span>
+              <span>Baixar JSON</span>
             </button>
           </div>
           <div className="canvas-region">
@@ -1014,10 +1233,14 @@ function App() {
                 <button
                   className="primary"
                   disabled={busy}
-                  onClick={() => setDrawer("files")}
+                  onClick={(e) => {
+                    actionRef.current = e.currentTarget;
+                    if (drawer === "files") uploadButton.current?.focus();
+                    else setDrawer("files");
+                  }}
                 >
                   <Icon name="upload" />
-                  Abrir arquivos
+                  Importar JSON
                 </button>
               </div>
             )}
@@ -1209,7 +1432,7 @@ function App() {
               onClick={() => wordsFile.current?.click()}
             >
               <Icon name="files" />
-              <span>Arquivo .txt</span>
+              <span>Testar .txt</span>
             </button>
             <input
               hidden
@@ -1232,7 +1455,7 @@ function App() {
         </span>
         <span>
           {shown
-            ? `Σ = {${shown.definition.alfabeto.join(", ") || "∅"}}`
+            ? `Σ = ${alphabetText(shown.definition.alfabeto)}`
             : "JSON · AFN-λ · AFN · AFD"}
         </span>
         <span className="status-hint">

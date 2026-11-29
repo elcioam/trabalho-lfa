@@ -23,6 +23,7 @@ export function Graph({
     [pan, setPan] = useState({ x: 0, y: 0 });
   const [interacting, setInteracting] = useState(false);
   const marker = useId().replace(/:/g, "");
+  // Mede o espaço disponível para ajustar o desenho quando a janela ou o painel muda.
   useEffect(() => {
     const o = new ResizeObserver(([e]) =>
       setSize({ width: e.contentRect.width, height: e.contentRect.height }),
@@ -39,6 +40,7 @@ export function Graph({
     [automaton.nodes.length],
   );
   const routes = useMemo(() => {
+    // Símbolos com a mesma origem e destino compartilham a curva apenas no desenho.
     const pairs = new Map<
       string,
       { from: number; to: number; labels: string[]; active: boolean }
@@ -56,16 +58,29 @@ export function Graph({
     }
     return routesFor(pos, [...pairs.values()]);
   }, [automaton, pos]);
+  // Traduz os IDs que o motor percorreu para as curvas agrupadas do SVG.
   const activePairs = new Set(
     edges
       .map((id) => automaton.edges[id])
       .filter(Boolean)
       .map((e) => e.from + ":" + e.to),
   );
+  // Inclui rótulos e setas no cálculo da área, para ajustar a vista ao conteúdo.
   const allPoints = [
     ...pos,
-    ...routes.flatMap(r=>{const half=r.labels.join(', ').length*4+10;return [{x:r.label.x-half,y:r.label.y-20},{x:r.label.x+half,y:r.label.y+10}];}),
-    ...automaton.nodes.flatMap((node,i)=>{if(!node.initial)return [];const {angle}=initialArrow(pos[i],node.id,routes);return [{x:pos[i].x+Math.cos(angle)*88,y:pos[i].y+Math.sin(angle)*88}];}),
+    ...routes.flatMap((route) => {
+      const halfLabelWidth = route.labels.join(", ").length * 4 + 10;
+      return [
+        { x: route.label.x - halfLabelWidth, y: route.label.y - 20 },
+        { x: route.label.x + halfLabelWidth, y: route.label.y + 10 },
+      ];
+    }),
+    ...automaton.nodes.flatMap((node, index) => {
+      if (!node.initial) return [];
+      const point = pos[index];
+      const { angle } = initialArrow(point, node.id, routes);
+      return [{ x: point.x + Math.cos(angle) * 88, y: point.y + Math.sin(angle) * 88 }];
+    }),
     ...routes.flatMap((r) =>
       r.loop
         ? [r.label, r.start, r.end]
@@ -84,9 +99,17 @@ export function Graph({
           }),
     ),
   ];
-  const bounds=allPoints.reduce((b,p)=>({minX:Math.min(b.minX,p.x),maxX:Math.max(b.maxX,p.x),minY:Math.min(b.minY,p.y),maxY:Math.max(b.maxY,p.y)}),{minX:Infinity,maxX:-Infinity,minY:Infinity,maxY:-Infinity});
-  const minX = bounds.minX-55,maxX=bounds.maxX+55;
-  const minY = bounds.minY-50,maxY=bounds.maxY+50;
+  const bounds = allPoints.reduce(
+    (box, point) => ({
+      minX: Math.min(box.minX, point.x),
+      maxX: Math.max(box.maxX, point.x),
+      minY: Math.min(box.minY, point.y),
+      maxY: Math.max(box.maxY, point.y),
+    }),
+    { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity },
+  );
+  const minX = bounds.minX - 55, maxX = bounds.maxX + 55;
+  const minY = bounds.minY - 50, maxY = bounds.maxY + 50;
   const center = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
   const fit = Math.max(
     0.1,

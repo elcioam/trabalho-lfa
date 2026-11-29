@@ -32,6 +32,7 @@ const angleDistance = (a: number, b: number) =>
   Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 const angle = (a: Point, b: Point) => Math.atan2(b.y - a.y, b.x - a.x);
 export function positionsFor(count: number): Point[] {
+  // Usa arranjos pequenos fixos, elipse para grupos médios e grade para os demais.
   if (count === 1) return [{ x: 0, y: 0 }];
   if (count === 2)
     return [
@@ -54,17 +55,20 @@ export function positionsFor(count: number): Point[] {
     y: (Math.floor(i / cols) - (Math.ceil(count / cols) - 1) / 2) * 170,
   }));
 }
+// Calcula um ponto da curva usada para desenhar e comparar trajetórias.
 function quadratic(a: Point, c: Point, b: Point, t: number): Point {
   return {
     x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t * t * b.x,
     y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * c.y + t * t * b.y,
   };
 }
+// Indica de que lado de um segmento cai o terceiro ponto. O sinal ajuda a detectar cruzamentos.
 function orientation(a: Point, b: Point, c: Point) {
   return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 }
 export function routesIntersect(a: Route, b: Route): boolean {
   if (a.loop || b.loop) return false;
+  // Aproxima curvas por segmentos apenas para pontuar cruzamentos no desenho.
   const samples = (r: Route) =>
     Array.from({ length: 15 }, (_, i) =>
       quadratic(r.start, r.control, r.end, i / 14),
@@ -88,13 +92,11 @@ export function routesFor(positions: Point[], links: VisualLink[]): Route[] {
   const routes: Route[] = [],
     ports = positions.map(() => [] as number[]);
   const boxes: { x: number; y: number; w: number }[] = [];
+  const connections = new Set(links.map(({ from, to }) => `${from}:${to}`));
+  const hasReverse = ({ from, to }: VisualLink) => connections.has(`${to}:${from}`);
   // Reserve primeiro as conexões com menos liberdade; as simples desviam delas.
   const priority = (link: VisualLink) =>
-    link.from === link.to
-      ? 0
-      : links.some((other) => other.from === link.to && other.to === link.from)
-        ? 1
-        : 2;
+    link.from === link.to ? 0 : hasReverse(link) ? 1 : 2;
   const ordered = [...links].sort((a, b) => priority(a) - priority(b));
   for (const link of ordered) {
     const a = positions[link.from],
@@ -129,9 +131,8 @@ export function routesFor(positions: Point[], links: VisualLink[]): Route[] {
     }
     const delta = difference(b, a),
       normal = unit({ x: -delta.y, y: delta.x });
-    const reciprocal = links.some(
-      (other) => other.from === link.to && other.to === link.from,
-    );
+    const reciprocal = hasReverse(link);
+    // Ida e volta ganham curvas em lados opostos por usarem normais invertidas.
     const bends = reciprocal
       ? [65, 110, 170, 240, 320]
       : [0, 70, -70, 130, -130, 210, -210, 300, -300];
@@ -146,17 +147,17 @@ export function routesFor(positions: Point[], links: VisualLink[]): Route[] {
       // Os terminais seguem a tangente da curva, em vez de dividir um ponto horizontal.
       const start = add(a, unit(difference(control, a)), radius + 2),
         end = add(b, unit(difference(control, b)), radius + 6);
-      let clearance = 150;
+      let closestSquared = (150 + radius) ** 2;
       for (let sample = 1; sample < 24; sample++) {
         const p = quadratic(start, control, end, sample / 24);
-        positions.forEach((q, id) => {
-          if (id !== link.from && id !== link.to)
-            clearance = Math.min(
-              clearance,
-              Math.hypot(p.x - q.x, p.y - q.y) - radius,
-            );
-        });
+        for (let id = 0; id < positions.length; id++) {
+          if (id === link.from || id === link.to) continue;
+          const q = positions[id];
+          const dx = p.x - q.x, dy = p.y - q.y;
+          closestSquared = Math.min(closestSquared, dx * dx + dy * dy);
+        }
       }
+      const clearance = Math.sqrt(closestSquared) - radius;
       const startAngle = angle(a, start),
         endAngle = angle(b, end);
       const portGap = Math.min(
@@ -202,6 +203,7 @@ export function routesFor(positions: Point[], links: VisualLink[]): Route[] {
           ? routes.filter((previous) => routesIntersect(candidate, previous))
               .length
           : 0;
+      // Prioriza afastar a curva dos nós, das outras setas e dos rótulos.
       const score =
         Math.min(clearance, 35) * 4 +
         (clearance < 8 ? -10000 : 0) +
@@ -228,6 +230,7 @@ export function initialArrow(
   id: number,
   routes: Route[],
 ): { d: string; angle: number } {
+  // Posiciona a seta inicial no maior espaço angular que estiver livre.
   const occupied: number[] = [];
   for (const route of routes) {
     if (route.from === id) occupied.push(angle(position, route.start));

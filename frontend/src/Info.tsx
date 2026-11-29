@@ -15,6 +15,7 @@ export function Info({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [position, setPosition] = useState({ left: 0, top: 0 }),
     [open, setOpen] = useState(false);
+  // Posiciona a ajuda perto do botão e a desloca para cima se faltar espaço abaixo.
   function show() {
     if (timer.current) clearTimeout(timer.current);
     const r = button.current?.getBoundingClientRect();
@@ -29,6 +30,7 @@ export function Info({
     setOpen(true);
   }
   function leave() {
+    // Dá tempo de mover o ponteiro do ícone até a própria caixa de ajuda.
     timer.current = setTimeout(() => setOpen(false), 180);
   }
   useEffect(() => {

@@ -1,3 +1,4 @@
+// Espelha o que o C serializa para exibir e comandar a sessão.
 export type Slot = "AF1" | "AF2" | "RESULT";
 export interface Node {
   id: number;
@@ -12,6 +13,7 @@ export interface Edge {
   to: number;
   symbol: string;
 }
+// A definição usa nomes para reimportação. Nós e arestas usam IDs para renderizar.
 export interface Automaton {
   type: string;
   complete: boolean;
@@ -23,8 +25,10 @@ export interface Automaton {
     "estados-iniciais": string[];
     "estados-finais": string[];
     transicoes: string[][];
+    descricao?: string;
   };
 }
+// O tipo do evento indica quais índices pertencem a cada snapshot.
 export interface TraceEvent {
   kind: string;
   message: string;
@@ -38,6 +42,7 @@ export interface TraceEvent {
   position: number;
   marked: boolean;
 }
+// As máquinas desta execução ficam junto dos eventos que referenciam seus IDs.
 export interface Trace {
   operation: string;
   source1: Automaton;
@@ -47,6 +52,7 @@ export interface Trace {
   word?: string;
   accepted?: boolean;
 }
+// O motor calcula a disponibilidade para cada combinação de operação e operandos.
 export interface Availability {
   operation: string;
   label: string;

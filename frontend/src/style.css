@@ -253,10 +253,12 @@ pre {
   font-weight: 400;
 }
 .export-button {
-  border-color: transparent;
-  background: none;
-  font-size: 11px;
-  padding: 6px 8px;
+  flex-shrink: 0;
+  border-color: #c9d5e5;
+  color: #234c82;
+  font-weight: 600;
+  min-height: 34px;
+  padding: 6px 10px;
 }
 .canvas-region {
   position: relative;
@@ -312,6 +314,7 @@ pre {
   padding: 5px 0;
   font-weight: 500;
 }
+/* Grafo: área interativa, arestas e destaques do passo atual. */
 .graph {
   position: absolute;
   inset: 0;
@@ -488,6 +491,7 @@ pre {
 .full {
   width: 100%;
 }
+/* Entrada de palavras e controles de reprodução do rastro. */
 .simulation-bar {
   display: flex;
   align-items: center;
@@ -681,6 +685,7 @@ pre {
 .status-bar > span:last-child {
   margin-left: auto;
 }
+/* Gavetas de arquivos, operações e detalhes partilham a mesma estrutura. */
 .drawer {
   width: 360px;
   min-width: 360px;
@@ -690,6 +695,9 @@ pre {
   flex-direction: column;
   min-height: 0;
   z-index: 4;
+}
+.drawer-backdrop {
+  display: none;
 }
 .drawer-header {
   height: 68px;
@@ -722,27 +730,137 @@ pre {
 }
 .upload-area {
   width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  background: #fafbfd;
-  border: 1px dashed #a6b8cc;
-  padding: 23px 10px;
-  border-radius: 3px;
-  margin: 17px 0 26px;
+  justify-content: flex-start;
+  gap: 12px;
+  text-align: left;
+  background: #f7faff;
+  border: 1px dashed #9eb4cf;
+  padding: 12px;
 }
-.upload-area > svg {
-  width: 23px;
-  height: 23px;
-  color: #486784;
+.upload-area.is-dragging:not(:disabled),
+.upload-area:hover:not(:disabled) {
+  background: #edf4ff;
+  border-color: var(--accent);
 }
-.upload-area > strong {
-  font-size: 12px;
-  font-weight: 550;
+.upload-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  border-radius: 4px;
+  background: #e8f0fc;
+  color: #2454a4;
+}
+.upload-area strong,
+.upload-area small {
+  display: block;
+  pointer-events: none;
 }
 .upload-area > span {
+  pointer-events: none;
+}
+.upload-area strong {
+  font-size: 13px;
+  font-weight: 650;
+}
+.upload-area small,
+.import-hint,
+.export-list small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.paste-toggle {
+  margin-top: 6px;
+  min-height: 36px;
+  color: #234c82;
+  border-color: transparent;
+}
+.import-preview {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.import-preview textarea {
+  width: 100%;
+  min-height: 108px;
+  max-height: 280px;
+  resize: vertical;
+  padding: 10px;
+  border: 1px solid #aebed0;
+  border-radius: 3px;
+  color: #25313c;
+  background: #fff;
+  font: 12px/1.55 "IBM Plex Mono", monospace;
+}
+.import-preview textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.pending-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 5px 4px 10px;
+  border-radius: 3px;
+  background: var(--raised);
+  color: #344f70;
+  font-size: 13px;
+}
+.pending-file > svg {
+  flex-shrink: 0;
+}
+.pending-file > strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pending-file > button {
+  border-color: transparent;
+  background: transparent;
+  padding: 6px;
+}
+.file-feedback {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 3px;
+  background: #edf5f0;
+  color: #246344;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.file-feedback.failed {
+  background: #fff0ed;
+  color: #92381c;
+}
+.export-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(89px, 1fr));
+  gap: 6px;
+}
+.export-list > button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name icon" "type icon";
+  gap: 0 3px;
+  justify-content: stretch;
+  min-height: 48px;
+  padding: 5px 7px;
+  text-align: left;
+}
+.export-list strong {
+  grid-area: name;
+  font-size: 12px;
+}
+.export-list small {
+  grid-area: type;
   font-size: 11px;
-  color: #62758d;
+}
+.export-list svg {
+  grid-area: icon;
+  width: 15px;
+  color: #2454a4;
 }
 .example-list {
   display: flex;
@@ -801,6 +919,7 @@ pre {
   font-weight: 500;
   margin: 23px 0 8px;
 }
+/* Seleção da operação, dos operandos e exibição das pré-condições. */
 .operation-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -876,6 +995,7 @@ select {
   border-block: 1px solid #dce4ed;
   padding: 9px;
 }
+/* Consultas aos estados, às transições, ao rastro e ao resultado em lote. */
 .detail-tabs {
   display: flex;
   gap: 3px;
@@ -1001,7 +1121,9 @@ select {
   display: flex;
   flex-direction: column;
 }
-.batch-list > button {
+.batch-row {
+  display: flex;
+  align-items: center;
   justify-content: flex-start;
   gap: 9px;
   font-size: 11px;
@@ -1009,6 +1131,27 @@ select {
   border-bottom: 1px solid #dce6f1;
   border-radius: 0;
   padding: 10px 3px;
+}
+.batch-list summary {
+  cursor: pointer;
+}
+.batch-list summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: rotate(45deg);
+}
+.batch-list details[open] summary::after {
+  transform: rotate(225deg);
+}
+.batch-error {
+  padding: 8px 6px 10px 32px;
+  color: #92381c;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .batch-list code {
   min-width: 20px;
@@ -1104,8 +1247,9 @@ select {
   .test-title {
     min-width: 80px;
   }
-  .file-test span {
-    display: none;
+  .file-test {
+    gap: 5px;
+    padding-inline: 7px;
   }
   .test-verdict {
     font-size: 10px;
@@ -1115,6 +1259,16 @@ select {
   }
 }
 @media (max-width: 780px) {
+  .drawer-backdrop,
+  .drawer-backdrop:hover:not(:disabled) {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    border: 0;
+    border-radius: 0;
+    background: #1e38532e;
+  }
   .drawer {
     position: absolute;
     inset: 0 auto 0 0;
@@ -1157,18 +1311,12 @@ select {
     display: none;
   }
   .document-tabs > button {
-    min-width: 78px;
+    min-width: 0;
     padding: 0 10px;
     font-size: 11px;
   }
-  .document-tabs small {
-    font-size: 9px;
-  }
   .document-bar {
     padding: 0 10px;
-  }
-  .export-button > span {
-    display: none;
   }
   .canvas-top {
     left: 12px;
@@ -1254,7 +1402,7 @@ select {
     display: none;
   }
   .document-tabs > button {
-    min-width: 73px;
+    min-width: 0;
     padding: 0 8px;
   }
   .document-tabs small {
@@ -1723,9 +1871,6 @@ button:active:not(:disabled) {
 .operation-config > .primary {
   font-size: 13px;
 }
-.upload-area {
-  margin-bottom: 18px;
-}
 .status-bar .status-hint {
   display: flex;
   align-items: center;
@@ -1785,4 +1930,19 @@ button:active:not(:disabled) {
   .info-popover {
     animation: none;
   }
+}
+.file-description {
+  margin-block: 12px;
+}
+
+.file-description summary {
+  cursor: pointer;
+}
+
+.file-description p {
+  margin: 8px 0 0;
+  max-height: 8rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
