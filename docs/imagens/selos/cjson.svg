@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="26" viewBox="0 0 100 26">
+  <title>Leitura e escrita de JSON com cJSON</title>
+  <rect width="100" height="26" rx="5" fill="#253447"/>
+  <path d="M46 0h49a5 5 0 0 1 5 5v16a5 5 0 0 1-5 5H46z" fill="#0f766e"/>
+  <text x="9" y="17" fill="#fff" font-family="Arial, sans-serif" font-size="11">JSON</text>
+  <text x="55" y="17" fill="#fff" font-family="Arial, sans-serif" font-size="11" font-weight="700">cJSON</text>
+</svg>

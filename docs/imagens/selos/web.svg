@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="26" viewBox="0 0 180 26">
+  <title>Interface web em React e TypeScript</title>
+  <rect width="180" height="26" rx="5" fill="#253447"/>
+  <path d="M45 0h130a5 5 0 0 1 5 5v16a5 5 0 0 1-5 5H45z" fill="#4338a0"/>
+  <text x="11" y="17" fill="#fff" font-family="Arial, sans-serif" font-size="11">Web</text>
+  <text x="62" y="17" fill="#fff" font-family="Arial, sans-serif" font-size="11" font-weight="700">React + TypeScript</text>
+</svg>
