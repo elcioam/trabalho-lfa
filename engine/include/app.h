@@ -12,9 +12,13 @@ bool json_add_array(cJSON *, cJSON *);
 #define cJSON_AddItemToArray(parent, item) json_add_array(parent, item)
 
 typedef struct {
+    /* Ordem fixa: entrada AF1, entrada AF2 e resultado mais recente. */
     Automaton *slots[3];
+    /* Cópias independentes dos dois autômatos que chegaram pelo último JSON. */
     Automaton *originals[2];
+    /* Árvore JSON com os eventos e os autômatos na época da execução. */
     cJSON *last_trace;
+    /* Conta alterações dos autômatos da sessão. Testar uma palavra não altera a revisão. */
     unsigned revision;
 } Workspace;
 
@@ -25,6 +29,7 @@ cJSON *json_trace(const Trace *, const Automaton *, const Automaton *, const Aut
 cJSON *json_error(const LfaError *);
 cJSON *json_parse(const char *, LfaError *);
 void workspace_free(Workspace *);
+/* Devolve uma resposta JSON alocada. O chamador a libera com cJSON_free. */
 char *app_request(Workspace *, const char *method, const char *path, const char *body, int *status);
 char *app_read_file(const char *, LfaError *);
 bool app_write_file(const char *, const char *, LfaError *);

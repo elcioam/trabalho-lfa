@@ -1,0 +1,16 @@
+{
+  "automato1": {
+    "alfabeto": ["a", "b"],
+    "estados": ["A", "B", "C", "D", "E"],
+    "estados-iniciais": ["A"],
+    "estados-finais": ["E"],
+    "transicoes": [
+      ["A", "B", "a"], ["A", "C", "b"],
+      ["B", "A", "a"], ["B", "D", "b"],
+      ["C", "A", "a"], ["C", "E", "b"],
+      ["D", "B", "a"], ["D", "E", "b"],
+      ["E", "A", "a"], ["E", "E", "b"]
+    ],
+    "descricao": "AFD completo para palavras que terminam em bb, com estados redundantes (A~B e C~D)"
+  }
+}

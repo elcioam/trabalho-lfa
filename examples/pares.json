@@ -4,13 +4,15 @@
     "estados": ["par", "impar"],
     "estados-iniciais": ["par"],
     "estados-finais": ["par"],
-    "transicoes": [["par","impar","a"],["par","par","b"],["impar","par","a"],["impar","impar","b"]]
+    "transicoes": [["par","impar","a"],["par","par","b"],["impar","par","a"],["impar","impar","b"]],
+    "descricao": "Quantidade par de a"
   },
   "automato2": {
     "alfabeto": ["a", "b"],
     "estados": ["outro", "termina_b"],
     "estados-iniciais": ["outro"],
     "estados-finais": ["termina_b"],
-    "transicoes": [["outro","outro","a"],["outro","termina_b","b"],["termina_b","outro","a"],["termina_b","termina_b","b"]]
+    "transicoes": [["outro","outro","a"],["outro","termina_b","b"],["termina_b","outro","a"],["termina_b","termina_b","b"]],
+    "descricao": "Palavras que terminam em b"
   }
 }

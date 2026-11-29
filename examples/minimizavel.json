@@ -4,6 +4,7 @@
     "estados": ["A", "B", "C", "D"],
     "estados-iniciais": ["A"],
     "estados-finais": ["B", "C"],
-    "transicoes": [["A","B","a"],["A","C","b"],["B","B","a"],["B","C","b"],["C","B","a"],["C","C","b"],["D","D","a"],["D","D","b"]]
+    "transicoes": [["A","B","a"],["A","C","b"],["B","B","a"],["B","C","b"],["C","B","a"],["C","C","b"],["D","D","a"],["D","D","b"]],
+    "descricao": "AFD com estados equivalentes (B e C) e um estado inalcançável (D)"
   }
 }

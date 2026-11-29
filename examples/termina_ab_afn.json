@@ -1,0 +1,14 @@
+{
+  "automato1": {
+    "alfabeto": ["a", "b"],
+    "estados": ["p", "q", "r"],
+    "estados-iniciais": ["p"],
+    "estados-finais": ["r"],
+    "transicoes": [
+      ["p", "p", "a"], ["p", "p", "b"],
+      ["p", "q", "a"],
+      ["q", "r", "b"]
+    ],
+    "descricao": "AFN para palavras que terminam em ab (o estado p adivinha onde começa o sufixo)"
+  }
+}

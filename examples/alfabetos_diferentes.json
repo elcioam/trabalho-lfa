@@ -1,4 +1,4 @@
 {
-  "automato1": {"alfabeto":["a"],"estados":["A"],"estados-iniciais":["A"],"estados-finais":["A"],"transicoes":[["A","A","a"]]},
-  "automato2": {"alfabeto":["b"],"estados":["B"],"estados-iniciais":["B"],"estados-finais":["B"],"transicoes":[["B","B","b"]]}
+  "automato1": {"alfabeto":["a"],"estados":["A"],"estados-iniciais":["A"],"estados-finais":["A"],"transicoes":[["A","A","a"]],"descricao":"Apenas a*"},
+  "automato2": {"alfabeto":["b"],"estados":["B"],"estados-iniciais":["B"],"estados-finais":["B"],"transicoes":[["B","B","b"]],"descricao":"Apenas b*"}
 }

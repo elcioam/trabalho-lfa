@@ -1,0 +1,28 @@
+{
+  "automato1": {
+    "alfabeto": ["a", "b"],
+    "estados": ["aPar", "aImpar"],
+    "estados-iniciais": ["aPar"],
+    "estados-finais": ["aPar"],
+    "transicoes": [
+      ["aPar", "aImpar", "a"],
+      ["aPar", "aPar", "b"],
+      ["aImpar", "aPar", "a"],
+      ["aImpar", "aImpar", "b"]
+    ],
+    "descricao": "Quantidade par de a"
+  },
+  "automato2": {
+    "alfabeto": ["a", "b"],
+    "estados": ["bPar", "bImpar"],
+    "estados-iniciais": ["bPar"],
+    "estados-finais": ["bImpar"],
+    "transicoes": [
+      ["bPar", "bPar", "a"],
+      ["bPar", "bImpar", "b"],
+      ["bImpar", "bImpar", "a"],
+      ["bImpar", "bPar", "b"]
+    ],
+    "descricao": "Quantidade ímpar de b"
+  }
+}

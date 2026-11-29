@@ -3,15 +3,30 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Lê exatamente uma linha. Mesmo inválida, ela não consome o próximo comando.
+ * Não usamos strlen na entrada bruta: um byte NUL ocultaria o restante da linha. */
 static bool input(const char *prompt, char *out, size_t cap) {
-    printf("%s", prompt); fflush(stdout);
-    if (!fgets(out, (int)cap, stdin)) return false;
-    size_t n = strlen(out);
-    if (n && out[n - 1] == '\n') out[--n] = 0;
-    else if (!feof(stdin)) { int c; while ((c = getchar()) != '\n' && c != EOF) {} out[0] = 0; puts("Entrada longa demais; tente novamente."); return false; }
-    if (n && out[n - 1] == '\r') out[n - 1] = 0;
+    printf("%s", prompt);
+    fflush(stdout);
+    size_t length = 0;
+    bool nul = false, too_long = false;
+    int ch;
+    while ((ch = getchar()) != EOF && ch != '\n') {
+        if (ch == 0) nul = true;
+        else if (length + 1 < cap) out[length++] = (char)ch;
+        else too_long = true;
+    }
+    if (nul || too_long) {
+        out[0] = 0;
+        puts(nul ? "Entrada inválida: byte NUL não permitido." : "Entrada longa demais; tente novamente.");
+        return false;
+    }
+    if (ferror(stdin) || (ch == EOF && length == 0)) return false;
+    if (length && out[length - 1] == '\r') --length;
+    out[length] = 0;
     return true;
 }
+/* Chama a mesma aplicação da web e consome o objeto de entrada recebido. */
 static cJSON *call(Workspace *w, const char *path, cJSON *body) {
     int status; char *request = body ? cJSON_PrintUnformatted(body) : NULL;
     char *response = app_request(w, !strcmp(path, "/api/state") ? "GET" : "POST", path, request, &status);
@@ -25,6 +40,7 @@ static cJSON *call(Workspace *w, const char *path, cJSON *body) {
     }
     return parsed;
 }
+/* Lê um arquivo local e o envia à mesma rota de importação usada pela web. */
 static bool load(Workspace *w, const char *path) {
     LfaError error = {0}; char *text = app_read_file(path, &error);
     if (!text) { fprintf(stderr, "%s: %s\n", error.message, error.path); return false; }
@@ -32,6 +48,7 @@ static bool load(Workspace *w, const char *path) {
     if (!body) { fprintf(stderr, "%s\n", error.message); return false; }
     cJSON *response = call(w, "/api/import", body); bool ok = response != NULL; cJSON_Delete(response); return ok;
 }
+/* O modo --script reproduz chamadas consecutivas sobre a mesma sessão. */
 static int script(Workspace *w, const char *path) {
     LfaError error = {0}; char *text = app_read_file(path, &error);
     cJSON *steps = text ? json_parse(text, &error) : NULL; free(text);
@@ -39,7 +56,11 @@ static int script(Workspace *w, const char *path) {
     const cJSON *step; int exit_code = 0;
     cJSON_ArrayForEach(step, steps) {
         const cJSON *route = cJSON_GetObjectItemCaseSensitive(step, "path"), *body = cJSON_GetObjectItemCaseSensitive(step, "body");
-        if (!cJSON_IsString(route)) { exit_code = 1; break; }
+        if (!cJSON_IsString(route)) {
+            puts("{\"ok\":false,\"error\":{\"code\":\"FIELD_TYPE\",\"path\":\"path\",\"message\":\"Informe a rota em path como string.\"}}");
+            exit_code = 1;
+            continue;
+        }
         char *request = body ? cJSON_PrintUnformatted(body) : NULL; int status;
         char *response = app_request(w, !strcmp(route->valuestring, "/api/state") ? "GET" : "POST", route->valuestring, request, &status);
         if (response) puts(response);
@@ -51,12 +72,13 @@ static int script(Workspace *w, const char *path) {
 /* A interface do terminal usa somente C padrão e o mesmo contrato da aplicação. */
 static const char *slots[] = {"AF1", "AF2", "RESULT"};
 static const char *slot_labels[] = {"AF1", "AF2", "Resultado"};
-static const char *op_ids[] = {"normalize_initial", "remove_epsilon", "determinize", "complete", "minimize", "union", "intersection", "difference", "complement"};
-static const char *op_labels[] = {"Unificar estados iniciais", "Remover transições vazias (lambda)", "Converter para AFD", "Completar AFD / adequar alfabeto", "Minimizar AFD", "União", "Interseção", "Diferença (primeiro - segundo)", "Complemento"};
+static const char *op_ids[] = {"normalize_initial", "remove_epsilon", "determinize", "complete", "minimize", "union", "intersection", "difference", "complement", "union_epsilon"};
+static const char *op_labels[] = {"Unificar estados iniciais", "Remover transições vazias (lambda)", "Converter para AFD", "Completar AFD / adequar alfabeto", "Minimizar AFD", "União de AFDs", "Interseção", "Diferença (primeiro - segundo)", "Complemento", "União via lambda (gera AFN-lambda)"};
 
 static void section(const char *title) {
     printf("\n  ------------------------------------------------------------\n  %s\n  ------------------------------------------------------------\n", title);
 }
+/* Mostra se um espaço está vazio e resume o autômato que ele contém. */
 static void slot_line(const Workspace *w, int id, bool numbered) {
     const Automaton *a = w->slots[id];
     if (numbered) printf("  [%d] %-10s", id + 1, slot_labels[id]);
@@ -64,7 +86,9 @@ static void slot_line(const Workspace *w, int id, bool numbered) {
     if (a) printf("%s%s | %d estados | %d transições\n", automaton_type(a), automaton_is_complete(a) ? " completo" : "", a->count, a->edge_count);
     else puts("não carregado");
 }
+/* Pede o espaço de origem ou destino. Algumas ações admitem omitir o segundo espaço. */
 static int select_slot(const Workspace *w, const char *title, bool destination, bool optional) {
+    /* -1 cancela o comando. -2 significa que o segundo alfabeto foi omitido. */
     char value[64];
     if (!destination && !w->slots[0] && !w->slots[1] && !w->slots[2]) {
         puts("\n  Carregue um arquivo [8] ou escolha um exemplo [11] primeiro."); return -1;
@@ -74,7 +98,7 @@ static int select_slot(const Workspace *w, const char *title, bool destination, 
     puts("  [0] Voltar");
     if (optional) puts("  [Enter] Manter o alfabeto atual");
     for (;;) {
-        if (!input("\n  Escolha: ", value, sizeof value)) { if (feof(stdin)) return -1; continue; }
+        if (!input("\n  Escolha: ", value, sizeof value)) { if (feof(stdin) || ferror(stdin)) return -1; continue; }
         if (!*value && optional) return -2;
         if (!strcmp(value, "0")) return -1;
         int id = -1;
@@ -83,6 +107,7 @@ static int select_slot(const Workspace *w, const char *title, bool destination, 
         puts("  Escolha um autômato disponível na lista, ou 0 para voltar.");
     }
 }
+/* Lê um caminho digitado para operações com arquivos do terminal. */
 static bool file_path(const char *prompt, char *path, size_t size) {
     if (!input(prompt, path, size)) return false;
     size_t n = strlen(path);
@@ -91,16 +116,28 @@ static bool file_path(const char *prompt, char *path, size_t size) {
     }
     return *path != 0;
 }
+/* Exibe tipo, alfabeto, estados e transições do espaço selecionado. */
 static void show_automaton(const Workspace *w) {
     int id = select_slot(w, "VER AUTÔMATO", false, false); if (id < 0) return;
     const Automaton *a = w->slots[id];
-    printf("\n  %s | %s%s | alfabeto={%s}\n", slot_labels[id], automaton_type(a), automaton_is_complete(a) ? " completo" : "", a->alphabet);
+    char alphabet[LFA_ALPHABET_TEXT];
+    automaton_alphabet_format(a, alphabet);
+    printf("\n  %s | %s%s | alfabeto = %s\n", slot_labels[id], automaton_type(a), automaton_is_complete(a) ? " completo" : "", alphabet);
+    if (a->description) {
+        /* Aspas e escapes mantêm quebras de linha e controles visíveis no terminal. */
+        cJSON *value = cJSON_CreateString(a->description);
+        char *escaped = cJSON_PrintUnformatted(value);
+        if (escaped) printf("  Descrição: %s\n", escaped);
+        cJSON_free(escaped);
+        cJSON_Delete(value);
+    }
     puts("\n  ESTADOS (* = final, -> = inicial)");
     for (int q = 0; q < a->count; ++q) printf("  %s %-16s %s  %s\n", a->initial.member[q] ? "->" : "  ", a->names[q], a->final.member[q] ? "*" : " ", a->origins[q]);
     puts("\n  TRANSIÇÕES (origem --símbolo--> destino)");
     for (int j = 0; j < a->edge_count; ++j) printf("  %-16s --%c--> %s\n", a->names[a->edges[j].from], a->edges[j].symbol, a->names[a->edges[j].to]);
     if (!a->edge_count) puts("  Nenhuma transição.");
 }
+/* Mostra as mensagens registradas na última execução que gerou rastro. */
 static void show_trace(const Workspace *w) {
     const cJSON *events = cJSON_GetObjectItemCaseSensitive(w->last_trace, "events"), *row;
     if (!cJSON_IsArray(events) || !cJSON_GetArraySize(events)) { puts("\n  Ainda não há execução. Faça uma operação ou teste uma palavra."); return; }
@@ -110,26 +147,34 @@ static void show_trace(const Workspace *w) {
         if (cJSON_IsString(message)) printf("  %3d. %s\n", ++i, message->valuestring);
     }
 }
+/* Apresenta as opções do motor e traduz o número do menu para a operação escolhida. */
 static int select_operation(void) {
     section("OPERAÇÕES");
     puts("  PREPARAR E CONVERTER");
     for (int i = 0; i < 4; ++i) printf("  [%d] %s\n", i + 1, op_labels[i]);
     puts("\n  SIMPLIFICAR E COMBINAR");
     for (int i = 4; i < 9; ++i) printf("  [%d] %s\n", i + 1, op_labels[i]);
+    printf("\n  OUTRAS CONSTRUÇÕES\n  [10] %s\n", op_labels[9]);
     puts("  [0] Voltar"); char choice[64];
     for (;;) {
-        if (!input("\n  Operação: ", choice, sizeof choice)) { if (feof(stdin)) return -1; continue; }
+        if (!input("\n  Operação: ", choice, sizeof choice)) { if (feof(stdin) || ferror(stdin)) return -1; continue; }
         if (!strcmp(choice, "0")) return -1;
-        for (int i = 0; i < 9; ++i) if ((!choice[1] && choice[0] == '1' + i) || !strcmp(choice, op_ids[i])) return i;
-        puts("  Opção inválida. Escolha de 1 a 9, ou 0 para voltar.");
+        for (int i = 0; i < 10; ++i) {
+            char number[4];
+            snprintf(number, sizeof number, "%d", i + 1);
+            if (!strcmp(choice, number) || !strcmp(choice, op_ids[i])) return i;
+        }
+        puts("  Opção inválida. Escolha de 1 a 10, ou 0 para voltar.");
     }
 }
+/* Pede os operandos e envia o comando para gerar um novo Resultado. */
 static void execute_operation(Workspace *w) {
     if (!w->slots[0]) { puts("\n  Importe um JSON [8] ou carregue um exemplo [11]."); return; }
     int op = select_operation(); if (op < 0) return;
     int a = select_slot(w, "AUTÔMATO DE ENTRADA", false, false); if (a < 0) return;
     int b = -2;
-    if (op >= 5 && op <= 7) b = select_slot(w, "SEGUNDO OPERANDO", false, false);
+    /* As operações binárias pedem a segunda entrada. Completar permite omiti-la. */
+    if ((op >= 5 && op <= 7) || op == 9) b = select_slot(w, "SEGUNDO OPERANDO", false, false);
     else if (op == 3) b = select_slot(w, "ALFABETO ADICIONAL (OPCIONAL)", false, true);
     if (b == -1) return;
     if (op == 7) printf("\n  Ordem: %s - %s\n", slot_labels[a], slot_labels[b]);
@@ -142,7 +187,9 @@ static void execute_operation(Workspace *w) {
     }
     cJSON_Delete(response);
 }
+/* Usa o mesmo autômato selecionado para simular uma palavra digitada ou um TXT. */
 static void test_words(Workspace *w, bool from_file) {
+    /* A diferença entre os dois modos está no corpo. A decisão é feita pela aplicação. */
     int id = select_slot(w, from_file ? "TESTAR ARQUIVO DE PALAVRAS" : "TESTAR PALAVRA", false, false); if (id < 0) return;
     char word[LFA_MAX_WORD + 3], path[1024];
     cJSON *body = cJSON_CreateObject(); cJSON_AddStringToObject(body, "source", slots[id]);
@@ -152,7 +199,9 @@ static void test_words(Workspace *w, bool from_file) {
         if (!content) { fprintf(stderr, "\n  ERRO: %s\n", error.message); cJSON_Delete(body); return; }
         cJSON_AddStringToObject(body, "content", content); free(content);
     } else {
-        printf("\n  Alfabeto: {%s}. Enter testa a palavra vazia.\n", w->slots[id]->alphabet);
+        char alphabet[LFA_ALPHABET_TEXT];
+        automaton_alphabet_format(w->slots[id], alphabet);
+        printf("\n  Alfabeto: %s. Enter testa a palavra vazia.\n", alphabet);
         if (!input("  Palavra: ", word, sizeof word)) { cJSON_Delete(body); return; }
         cJSON_AddStringToObject(body, "word", word);
     }
@@ -169,8 +218,15 @@ static void test_words(Workspace *w, bool from_file) {
             const cJSON *rows = cJSON_GetObjectItemCaseSensitive(result, "rows"), *row;
             cJSON_ArrayForEach(row, rows) {
                 const cJSON *text = cJSON_GetObjectItemCaseSensitive(row, "word");
-                const char *outcome = !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(row, "valid")) ? "INVÁLIDA" : cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(row, "accepted")) ? "ACEITA" : "REJEITADA";
-                printf("  Linha %-4d %-12s %s\n", cJSON_GetObjectItemCaseSensitive(row, "line")->valueint, outcome, *text->valuestring ? text->valuestring : "(palavra vazia)");
+                bool valid = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(row, "valid"));
+                bool accepted = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(row, "accepted"));
+                const char *outcome = valid ? (accepted ? "ACEITA" : "REJEITADA") : "INVÁLIDA";
+                /* Escapa controles de linhas inválidas para não alterar a saída do console. */
+                char *escaped = valid ? NULL : cJSON_PrintUnformatted(text);
+                const char *display = valid ? (*text->valuestring ? text->valuestring : "(palavra vazia)")
+                                            : (escaped ? escaped : "(palavra não exibida)");
+                printf("  Linha %-4d %-12s %s\n", cJSON_GetObjectItemCaseSensitive(row, "line")->valueint, outcome, display);
+                cJSON_free(escaped);
                 const cJSON *error = cJSON_GetObjectItemCaseSensitive(row, "error"), *message = cJSON_GetObjectItemCaseSensitive(error, "message");
                 if (cJSON_IsString(message)) printf("             %s\n", message->valuestring);
             }
@@ -179,7 +235,9 @@ static void test_words(Workspace *w, bool from_file) {
     }
     cJSON_Delete(response);
 }
+/* Recebe os JSONs preparados pela aplicação e grava cada arquivo no caminho escolhido. */
 static void export_automaton(Workspace *w) {
+    /* A aplicação devolve o JSON pronto. Aqui só escolhemos e escrevemos no caminho local. */
     int id = select_slot(w, "EXPORTAR JSON", false, false); if (id < 0) return;
     char path[1024]; if (!file_path("  Salvar em (vazio = voltar): ", path, sizeof path)) return;
     cJSON *body = cJSON_CreateObject(), *sources = cJSON_CreateArray();
@@ -193,6 +251,7 @@ static void export_automaton(Workspace *w) {
     }
     cJSON_Delete(response);
 }
+/* Importa um exemplo incluído no projeto com o mesmo fluxo dos demais arquivos. */
 static void example(Workspace *w) {
     const char *files[] = {"cadeia.json", "minimizavel.json", "pares.json", "alfabetos_diferentes.json"};
     section("EXEMPLOS PRONTOS");
@@ -207,30 +266,41 @@ static void example(Workspace *w) {
     }
     puts("  Pasta de exemplos não encontrada. Use [8] para informar o caminho do JSON.");
 }
+/* Resume a sessão e mostra os atalhos disponíveis no terminal. */
 static void main_menu(const Workspace *w, bool verbose) {
     section("AUTÔMATOS FINITOS  /  MENU PRINCIPAL");
     for (int i = 0; i < 3; ++i) slot_line(w, i, false);
     puts("\n  EXPLORAR                         ARQUIVOS E SESSÃO\n  [1] Ver autômato                 [5] Exportar JSON\n  [2] Fazer operação               [6] Usar resultado em AF1/AF2\n  [3] Testar palavra               [7] Restaurar original\n  [4] Testar arquivo .txt          [8] Importar JSON\n  [9] Ver passo a passo            [11] Carregar exemplo");
     printf("\n  [10] Logs detalhados: %s\n  [0] Sair\n", verbose ? "LIGADOS" : "DESLIGADOS");
 }
+/* Inicia a sessão local, escolhe entre menu e roteiro e libera a sessão ao encerrar. */
 int main(int argc, char **argv) {
     Workspace w = {0}; const char *initial = NULL, *script_path = NULL; bool verbose = false;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--verbose")) verbose = true;
         else if (!strcmp(argv[i], "--cli")) { if (i + 1 < argc && strncmp(argv[i+1], "--", 2)) initial = argv[++i]; }
         else if (!strcmp(argv[i], "--script") && i + 1 < argc) script_path = argv[++i];
-        else { fprintf(stderr, "Uso: automatos-cli [--cli [entrada.json]] [--verbose]\n     automatos-cli --script roteiro.json\n"); return !strcmp(argv[i], "--help") || !strcmp(argv[i], "-h") ? 0 : 1; }
+        else if (!strcmp(argv[i], "--max-states")) {
+            LfaError error = {0};
+            if (!lfa_configure_state_limit(i + 1 < argc ? argv[++i] : NULL, &error)) { fprintf(stderr, "%s\n", error.message); return 1; }
+        } else {
+            bool help = !strcmp(argv[i], "--help") || !strcmp(argv[i], "-h");
+            fprintf(help ? stdout : stderr, "Uso: automatos-cli [--cli [entrada.json]] [--verbose] [--max-states N]\n"
+                    "     automatos-cli --script roteiro.json [--max-states N]\n"
+                    "N: 1 a %d (padrão: %d).\n", LFA_MAX_STATES, LFA_DEFAULT_STATES);
+            return help ? 0 : 1;
+        }
     }
     if (initial && script_path) { fputs("Escolha --cli ou --script.\n", stderr); return 1; }
     lfa_logging(verbose);
     if (script_path) { int code = script(&w, script_path); workspace_free(&w); return code; }
     if (initial && !load(&w, initial)) { workspace_free(&w); return 1; }
-    puts("\n  Bem-vindo ao simulador de autômatos.\n  Escolha pelo número. Os algoritmos são executados em C.");
+    printf("\n  Bem-vindo ao simulador de autômatos.\n  Escolha pelo número. Os algoritmos são executados em C.\n  Limite por autômato: %d estados.\n", lfa_state_limit());
     if (!initial) puts("  Para começar: [11] exemplo pronto ou [8] importar JSON.");
     char option[32], path[1024];
     for (;;) {
         main_menu(&w, verbose);
-        if (!input("\n  Escolha uma opção: ", option, sizeof option)) { if (feof(stdin)) break; continue; }
+        if (!input("\n  Escolha uma opção: ", option, sizeof option)) { if (feof(stdin) || ferror(stdin)) break; continue; }
         if (!strcmp(option, "0")) break;
         if (!strcmp(option, "1")) show_automaton(&w);
         else if (!strcmp(option, "2")) execute_operation(&w);
