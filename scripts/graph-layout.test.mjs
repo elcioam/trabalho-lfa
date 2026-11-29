@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { positionsFor, routesFor, initialArrow, routesIntersect } from '../frontend/src/graph-layout.ts';
 
+// Grafos pequenos e densos exercitam laços, arestas de ida e volta e setas iniciais.
 let checks=0;
 for(let count=2;count<=8;count++){
  const points=positionsFor(count);
@@ -19,6 +20,7 @@ for(let count=2;count<=8;count++){
 // A mesma conexão agrega símbolos num só traço; o gráfico não duplica arestas.
 const p=positionsFor(2),links=[{from:0,to:1,labels:['a','b','λ'],active:false},{from:1,to:0,labels:['a'],active:false}];
 const routes=routesFor(p,links);assert.equal(routes.length,2);assert.ok(routes[0].control.y*routes[1].control.y<0);checks+=2;
+// Uma segunda montagem confere portas de chegada distintas e cruzamentos evitáveis.
 const sample=[[0,1],[0,2],[1,1],[1,2],[2,1],[2,2],[3,3]].map(([from,to])=>({from,to,labels:['a'],active:false}));
 const routed=routesFor(positionsFor(4),sample);
 const incoming=routed.filter(r=>r.to===2&&!r.loop);assert.ok(Math.hypot(incoming[0].end.x-incoming[1].end.x,incoming[0].end.y-incoming[1].end.y)>=14);checks++;
