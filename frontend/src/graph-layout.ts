@@ -88,7 +88,46 @@ export function routesIntersect(a: Route, b: Route): boolean {
         return true;
   return false;
 }
+
+function denseBend(positions: Point[], { from, to }: VisualLink, delta: Point, reciprocal: boolean) {
+  const origin = positions[from];
+  const length = Math.hypot(delta.x, delta.y);
+  const lengthSquared = length * length;
+  const marginSquared = (radius + 8) ** 2 * lengthSquared;
+  let positive = reciprocal ? 65 : 0, negative = 0;
+  for (let i = 0; i < positions.length; i++) {
+    if (i === from || i === to) continue;
+    const dx = positions[i].x - origin.x, dy = positions[i].y - origin.y;
+    const projection = dx * delta.x + dy * delta.y;
+    const cross = delta.x * dy - delta.y * dx;
+    if (projection <= 0 || projection >= lengthSquared || cross * cross >= marginSquared) continue;
+    const t = projection / lengthSquared;
+    // O ponto de controle desloca a curva por 2t(1−t) vezes a curvatura.
+    const weight = 2 * t * (1 - t);
+    const side = cross / length;
+    positive = Math.max(positive, (radius + 12 + side) / weight);
+    negative = Math.max(negative, (radius + 12 - side) / weight);
+  }
+  // Rotas recíprocas mantêm normais opostas. Nas demais, estime a folga dos dois lados.
+  if (reciprocal || !positive) return positive;
+  let positiveGap = Infinity, negativeGap = Infinity;
+  for (let i = 0; i < positions.length; i++) {
+    if (i === from || i === to) continue;
+    const dx = positions[i].x - origin.x, dy = positions[i].y - origin.y;
+    const t = (dx * delta.x + dy * delta.y) / lengthSquared;
+    if (t <= 0 || t >= 1) continue;
+    const side = (delta.x * dy - delta.y * dx) / length;
+    const weight = 2 * t * (1 - t);
+    const slope = (2 - 4 * t) / length;
+    positiveGap = Math.min(positiveGap, (side - weight * positive) ** 2 / (1 + (slope * positive) ** 2));
+    negativeGap = Math.min(negativeGap, (side + weight * negative) ** 2 / (1 + (slope * negative) ** 2));
+  }
+  return negativeGap > positiveGap ? -negative : positive;
+}
+
 export function routesFor(positions: Point[], links: VisualLink[]): Route[] {
+  // Em grafos densos, uma curva por conexão evita comparar cada trajetória com dezenas de milhares de pontos.
+  const detailed = links.length <= 256;
   const routes: Route[] = [],
     ports = positions.map(() => [] as number[]);
   const boxes: { x: number; y: number; w: number }[] = [];
@@ -133,9 +172,9 @@ export function routesFor(positions: Point[], links: VisualLink[]): Route[] {
       normal = unit({ x: -delta.y, y: delta.x });
     const reciprocal = hasReverse(link);
     // Ida e volta ganham curvas em lados opostos por usarem normais invertidas.
-    const bends = reciprocal
-      ? [65, 110, 170, 240, 320]
-      : [0, 70, -70, 130, -130, 210, -210, 300, -300];
+    const bends = detailed
+      ? (reciprocal ? [65, 110, 170, 240, 320] : [0, 70, -70, 130, -130, 210, -210, 300, -300])
+      : [denseBend(positions, link, delta, reciprocal)];
     let best: Route | null = null,
       bestScore = -Infinity;
     for (const [index, bend] of bends.entries()) {
@@ -147,6 +186,20 @@ export function routesFor(positions: Point[], links: VisualLink[]): Route[] {
       // Os terminais seguem a tangente da curva, em vez de dividir um ponto horizontal.
       const start = add(a, unit(difference(control, a)), radius + 2),
         end = add(b, unit(difference(control, b)), radius + 6);
+      const candidate = {
+        ...link,
+        key,
+        loop: false,
+        start,
+        end,
+        control,
+        label: quadratic(start, control, end, 0.5),
+        d: `M${start.x},${start.y} Q${control.x},${control.y} ${end.x},${end.y}`,
+      };
+      if (!detailed) {
+        best = candidate;
+        break;
+      }
       let closestSquared = (150 + radius) ** 2;
       for (let sample = 1; sample < 24; sample++) {
         const p = quadratic(start, control, end, sample / 24);
@@ -165,8 +218,7 @@ export function routesFor(positions: Point[], links: VisualLink[]): Route[] {
         ...ports[link.from].map((t) => angleDistance(t, startAngle)),
         ...ports[link.to].map((t) => angleDistance(t, endAngle)),
       );
-      let label = quadratic(start, control, end, 0.5),
-        labelScore = -Infinity;
+      let labelScore = -Infinity;
       const labelWidth = link.labels.join(", ").length * 8 + 18;
       for (const t of [0.5, 0.4, 0.6, 0.3, 0.7]) {
         const p = quadratic(start, control, end, t);
@@ -185,19 +237,9 @@ export function routesFor(positions: Point[], links: VisualLink[]): Route[] {
             score -= 1000;
         if (score > labelScore) {
           labelScore = score;
-          label = p;
+          candidate.label = p;
         }
       }
-      const candidate = {
-        ...link,
-        key,
-        loop: false,
-        start,
-        end,
-        control,
-        label,
-        d: `M${start.x},${start.y} Q${control.x},${control.y} ${end.x},${end.y}`,
-      };
       const crossings =
         links.length <= 120
           ? routes.filter((previous) => routesIntersect(candidate, previous))
@@ -218,9 +260,11 @@ export function routesFor(positions: Point[], links: VisualLink[]): Route[] {
     }
     if (best) {
       routes.push(best);
-      ports[link.from].push(angle(a, best.start));
-      ports[link.to].push(angle(b, best.end));
-      boxes.push({ ...best.label, w: link.labels.join(", ").length * 8 + 18 });
+      if (detailed) {
+        ports[link.from].push(angle(a, best.start));
+        ports[link.to].push(angle(b, best.end));
+        boxes.push({ ...best.label, w: link.labels.join(", ").length * 8 + 18 });
+      }
     }
   }
   return routes;

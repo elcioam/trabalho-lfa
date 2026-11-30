@@ -157,8 +157,10 @@ Para executar a suíte C, compile em `build` com `LFA_MEMORY_TESTS=ON` e use `ct
 | A página não abre ou a porta 8080 está em uso | Confira se o servidor está em execução. Para o site compilado, troque para `--port 8081` e abra o endereço impresso, por exemplo `http://127.0.0.1:8081`. |
 | O servidor inicia, mas a página está ausente | Execute `npm.cmd --prefix frontend run build`. Inicie o servidor a partir da raiz com `--web frontend/dist`. |
 | Os acentos aparecem incorretamente no terminal Windows | Execute `chcp 65001` e abra o programa novamente na mesma janela. [Comando chcp](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/chcp) |
+| O terminal Windows recusa um caminho com acentos ou emoji | Use um caminho relativo com caracteres ASCII, como `examples/cadeia.json`, ou selecione o arquivo pela interface web. O conteúdo dos arquivos continua em UTF-8. |
 | Uma operação excede a quantidade de estados | Encerre a sessão após exportar o que quiser guardar e reinicie com um valor maior em `--max-states`. |
 | Uma operação está bloqueada | Confira os operandos, a presença de λ, a completude e os alfabetos. [Pré-condições das operações](uso.md#operações) |
 | Uma palavra excede o limite do rastro | Use o teste em lote com a palavra em um TXT. O modo em lote calcula a aceitação sem gerar o passo a passo. |
+| Um TXT menor que 2 MiB excede o limite da requisição | Divida o TXT em arquivos menores. O lote é enviado em JSON, que pode ocupar mais bytes que o arquivo original. |
 
 [README principal](../README.md) · [Índice da documentação](README.md) · [Próximo: Guia de uso →](uso.md)

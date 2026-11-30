@@ -134,6 +134,7 @@ A validação acontece em camadas ([§3.5](03-arquitetura.md#35-leitura-e-escrit
 ## 4.3 Arquivo de palavras (TXT)
 
 - Uma palavra por linha, em UTF-8. Um BOM inicial é ignorado.
+- O arquivo e o JSON do lote têm limite de 2 MiB cada. Aspas, barras inversas e quebras de linha ocupam mais bytes no JSON. Se o lote ultrapassar esse limite, divida o TXT em arquivos menores.
 - **Linha vazia = λ.**
 - A quebra de linha final não cria uma palavra extra: `a\n` testa só `a`, e `a\n\n` testa `a` e λ.
 - CRLF e LF são aceitos. Apenas o `\r` imediatamente antes do `\n` é descartado.
@@ -313,7 +314,7 @@ Definidos em [lfa.h](../engine/include/lfa.h). Estados e transições **gerados*
 | Comprimento de nome de estado | 128 bytes | `LFA_MAX_NAME` |
 | Comprimento de palavra | 4.096 símbolos | `LFA_MAX_WORD` |
 | Linhas num TXT | 1.000 | `LFA_MAX_WORDS` |
-| Corpo de requisição / arquivo | 2 MiB | `LFA_MAX_BODY` |
+| Corpo de requisição em JSON ou arquivo lido diretamente | 2 MiB | `LFA_MAX_BODY` |
 | Rastro | 50.000 eventos ou 32 MiB | `LFA_MAX_TRACE_EVENTS`, `LFA_MAX_TRACE_BYTES` |
 
 O terminal e o servidor web aceitam `--max-states N` na inicialização. A API informa o valor ativo em `state.limits.states`. Se uma operação ultrapassar um limite, como uma determinização que precise de mais estados que o configurado, o resultado parcial é descartado e a sessão é preservada. Se o rastro de uma palavra exceder o limite, o teste por arquivo ainda decide a palavra.

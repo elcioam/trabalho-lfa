@@ -26,7 +26,7 @@ export function Graph({
   // Mede o espaço disponível para ajustar o desenho quando a janela ou o painel muda.
   useEffect(() => {
     const o = new ResizeObserver(([e]) =>
-      setSize({ width: e.contentRect.width, height: e.contentRect.height }),
+      setSize({ width: Math.max(1, e.contentRect.width), height: Math.max(1, e.contentRect.height) }),
     );
     if (container.current) o.observe(container.current);
     return () => o.disconnect();
@@ -58,6 +58,18 @@ export function Graph({
     }
     return routesFor(pos, [...pairs.values()]);
   }, [automaton, pos]);
+  const initials = useMemo(() => {
+    const incident = pos.map(() => [] as typeof routes);
+    for (const route of routes) {
+      incident[route.from].push(route);
+      if (!route.loop) incident[route.to].push(route);
+    }
+    return automaton.nodes.flatMap((node, i) => node.initial ? [{
+      id: node.id,
+      point: pos[i],
+      ...initialArrow(pos[i], node.id, incident[i]),
+    }] : []);
+  }, [automaton, pos, routes]);
   // Traduz os IDs que o motor percorreu para as curvas agrupadas do SVG.
   const activePairs = new Set(
     edges
@@ -66,7 +78,7 @@ export function Graph({
       .map((e) => e.from + ":" + e.to),
   );
   // Inclui rótulos e setas no cálculo da área, para ajustar a vista ao conteúdo.
-  const allPoints = [
+  const bounds = useMemo(() => [
     ...pos,
     ...routes.flatMap((route) => {
       const halfLabelWidth = route.labels.join(", ").length * 4 + 10;
@@ -75,12 +87,10 @@ export function Graph({
         { x: route.label.x + halfLabelWidth, y: route.label.y + 10 },
       ];
     }),
-    ...automaton.nodes.flatMap((node, index) => {
-      if (!node.initial) return [];
-      const point = pos[index];
-      const { angle } = initialArrow(point, node.id, routes);
-      return [{ x: point.x + Math.cos(angle) * 88, y: point.y + Math.sin(angle) * 88 }];
-    }),
+    ...initials.map(({ point, angle }) => ({
+      x: point.x + Math.cos(angle) * 88,
+      y: point.y + Math.sin(angle) * 88,
+    })),
     ...routes.flatMap((r) =>
       r.loop
         ? [r.label, r.start, r.end]
@@ -98,8 +108,7 @@ export function Graph({
             };
           }),
     ),
-  ];
-  const bounds = allPoints.reduce(
+  ].reduce(
     (box, point) => ({
       minX: Math.min(box.minX, point.x),
       maxX: Math.max(box.maxX, point.x),
@@ -107,21 +116,19 @@ export function Graph({
       maxY: Math.max(box.maxY, point.y),
     }),
     { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity },
-  );
+  ), [pos, routes, initials]);
   const minX = bounds.minX - 55, maxX = bounds.maxX + 55;
   const minY = bounds.minY - 50, maxY = bounds.maxY + 50;
   const center = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
-  const fit = Math.max(
-    0.1,
-    Math.min(
-      (size.width - 36) / (maxX - minX),
-      (size.height - 80) / (maxY - minY),
-      1.25,
-    ),
+  const fit = Math.min(
+    Math.max(1, size.width - 36) / (maxX - minX),
+    Math.max(1, size.height - 80) / (maxY - minY),
+    1.25,
   );
-  const sceneKey =
+  const sceneKey = useMemo(() =>
     automaton.nodes.map((n) => n.label + ":" + n.final).join("|") +
-    automaton.edges.map((e) => e.from + ":" + e.to + e.symbol).join("|");
+    automaton.edges.map((e) => e.from + ":" + e.to + e.symbol).join("|"),
+  [automaton]);
   return (
     <div
       className="graph"
@@ -206,17 +213,14 @@ export function Graph({
               </g>
             );
           })}
-          {automaton.nodes.map(
-            (node, i) =>
-              node.initial && (
-                <path
-                  key={"initial-" + node.id}
-                  className="start-arrow"
-                  d={initialArrow(pos[i], node.id, routes).d}
-                  markerEnd={`url(#${marker})`}
-                />
-              ),
-          )}
+          {initials.map(({ id, d }) => (
+            <path
+              key={"initial-" + id}
+              className="start-arrow"
+              d={d}
+              markerEnd={`url(#${marker})`}
+            />
+          ))}
           {automaton.nodes.map((node, i) => (
             <g
               key={node.id}

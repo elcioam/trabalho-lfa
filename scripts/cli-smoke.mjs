@@ -102,3 +102,23 @@ assert.equal(tooMany.error.code, 'STATE_LIMIT');
 assert.match(tooMany.error.message, /2 estados/);
 assert.deepEqual(preserved.state, first.state);
 console.log('OK: limite configurável no terminal, importação no limite e sessão preservada após excesso.');
+
+const numericScript = path.join(directory, 'numeros-json.json');
+for (const number of ['01', '1.', '-.5', '1e+']) {
+  writeFileSync(numericScript, `[ { "path": "/api/state", "extra": ${number} } ]`);
+  const invalid = spawnSync(executable, ['--script', numericScript], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+  assert.equal(invalid.status, 1, invalid.stderr);
+  assert.match(invalid.stderr, /Número inválido no JSON/);
+}
+writeFileSync(numericScript, '[ { "path": "/api/state", "extra": [-1.25e+2, 0, 10] } ]');
+const valid = spawnSync(executable, ['--script', numericScript], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+assert.equal(valid.status, 0, valid.stderr);
+assert.equal(JSON.parse(valid.stdout).ok, true);
+
+const unknownField = path.join(directory, 'campo-invalido.json');
+writeFileSync(unknownField, JSON.stringify({ ...pares, 'campo\ninexistente': true }));
+const diagnostic = spawnSync(executable, ['--cli', unknownField], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+assert.equal(diagnostic.status, 1, diagnostic.stderr);
+assert.match(diagnostic.stderr, /campo\\u000ainexistente/);
+assert.equal(diagnostic.stderr.trim().split(/\r?\n/).length, 1);
+console.log('OK: gramática numérica do JSON e diagnósticos de importação em uma linha.');

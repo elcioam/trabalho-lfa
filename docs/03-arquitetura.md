@@ -221,7 +221,7 @@ flowchart TD
     A2 --> OK["Automaton* pronto"]
 ```
 
-Como `parse_automaton` monta o autômato. [json_io.c:151](../engine/src/json_io.c#L151)
+Como `parse_automaton` monta o autômato. [json_io.c:184](../engine/src/json_io.c#L184)
 
 - **A ordem das chaves é livre.** Cada campo é buscado **pelo nome** com `cJSON_GetObjectItemCaseSensitive`. Os nomes são exatos e diferenciam maiúsculas de minúsculas.
 - **Ordem de construção.** Primeiro os símbolos e os nomes. Depois as referências: iniciais, finais e transições são convertidos de nomes para índices e validados contra o que já foi declarado.
@@ -320,9 +320,9 @@ O terminal é um **cliente da mesma API**. A função `call` monta um `cJSON`, s
 
 Detalhes de robustez e usabilidade em [cli.c](../engine/src/cli.c):
 - `input` ([cli.c:8](../engine/src/cli.c#L8)): cada leitura consome exatamente uma linha, recusa linhas longas demais e bytes NUL e remove o `\r` de CRLF. Uma entrada inválida não "vaza" para o próximo comando.
-- `file_path` ([cli.c:111](../engine/src/cli.c#L111)): remove aspas simples ou duplas ao redor do caminho informado, permitindo colar caminhos copiados do Explorador de Arquivos.
-- `select_slot` e `select_operation` ([cli.c:90](../engine/src/cli.c#L90), [cli.c:151](../engine/src/cli.c#L151)): além dos números do menu, aceitam os identificadores da API (`AF1`, `AF2`, `RESULT`, `minimize`, `determinize`, etc.).
-- Textos vindos do arquivo, como a descrição e palavras inválidas de um `.txt`, são impressos **escapados** como JSON, para que caracteres de controle não alterem o console.
+- `file_path` ([cli.c:135](../engine/src/cli.c#L135)): remove aspas simples ou duplas ao redor do caminho informado, permitindo colar caminhos copiados do Explorador de Arquivos.
+- `select_slot` e `select_operation` ([cli.c:114](../engine/src/cli.c#L114), [cli.c:175](../engine/src/cli.c#L175)): além dos números do menu, aceitam os identificadores da API (`AF1`, `AF2`, `RESULT`, `minimize`, `determinize`, etc.).
+- A descrição e as palavras inválidas de um `.txt` são exibidas como strings JSON. O terminal também escapa controles em mensagens de erro e nomes de campos inválidos.
 
 ---
 
@@ -362,7 +362,7 @@ As verificações de `Host` e `Origin` restringem o uso da API ao endereço loca
 
 ### Desenho do grafo
 
-`positionsFor(n)` usa arranjos fixos para 1 a 4 estados, uma elipse até 12 e uma grade acima disso. `Graph.tsx` agrupa as transições de mesma origem e destino numa seta com vários rótulos, como `a, b`. `routesFor` recebe os índices e os rótulos, calcula os laços e as curvas e pontua as trajetórias para afastá-las dos nós e dos rótulos. Em grafos com até 120 conexões visuais, a pontuação também considera cruzamentos entre rotas.
+`positionsFor(n)` usa arranjos fixos para 1 a 4 estados, uma elipse até 12 e uma grade acima disso. `Graph.tsx` agrupa as transições de mesma origem e destino numa seta com vários rótulos, como `a, b`. Até 256 conexões visuais, `routesFor` pontua trajetórias para afastá-las dos nós e dos rótulos. Até 120, a pontuação também considera cruzamentos. Acima de 256 conexões, cada uma recebe uma trajetória direta ou curva, preservando os laços e a separação de ida e volta com menor custo de desenho.
 
 ---
 

@@ -26,6 +26,25 @@ static bool input(const char *prompt, char *out, size_t cap) {
     out[length] = 0;
     return true;
 }
+/* Mantém diagnósticos em uma linha mesmo quando o arquivo contém controles. */
+static void diagnostic_text(const char *text) {
+    for (const unsigned char *p = (const unsigned char *)text; *p; ++p) {
+        if (*p < 32 || *p == 127) fprintf(stderr, "\\u%04x", (unsigned)*p);
+        else fputc(*p, stderr);
+    }
+}
+
+static void report_error(const char *message, const char *field) {
+    fputs("ERRO: ", stderr);
+    diagnostic_text(message);
+    if (*field) {
+        fputs(" [", stderr);
+        diagnostic_text(field);
+        fputc(']', stderr);
+    }
+    fputc('\n', stderr);
+}
+
 /* Chama a mesma aplicação da web e consome o objeto de entrada recebido. */
 static cJSON *call(Workspace *w, const char *path, cJSON *body) {
     int status; char *request = body ? cJSON_PrintUnformatted(body) : NULL;
@@ -35,7 +54,7 @@ static cJSON *call(Workspace *w, const char *path, cJSON *body) {
     if (!parsed || !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(parsed, "ok"))) {
         const cJSON *error = cJSON_GetObjectItemCaseSensitive(parsed, "error");
         const cJSON *message = cJSON_GetObjectItemCaseSensitive(error, "message"), *field = cJSON_GetObjectItemCaseSensitive(error, "path");
-        fprintf(stderr, "ERRO: %s [%s]\n", cJSON_IsString(message) ? message->valuestring : "Memória insuficiente", cJSON_IsString(field) ? field->valuestring : "");
+        report_error(cJSON_IsString(message) ? message->valuestring : "Memória insuficiente", cJSON_IsString(field) ? field->valuestring : "");
         cJSON_Delete(parsed); return NULL;
     }
     return parsed;
@@ -43,16 +62,21 @@ static cJSON *call(Workspace *w, const char *path, cJSON *body) {
 /* Lê um arquivo local e o envia à mesma rota de importação usada pela web. */
 static bool load(Workspace *w, const char *path) {
     LfaError error = {0}; char *text = app_read_file(path, &error);
-    if (!text) { fprintf(stderr, "%s: %s\n", error.message, error.path); return false; }
+    if (!text) { report_error(error.message, error.path); return false; }
     cJSON *body = json_parse(text, &error); free(text);
-    if (!body) { fprintf(stderr, "%s\n", error.message); return false; }
+    if (!body) { report_error(error.message, error.path); return false; }
     cJSON *response = call(w, "/api/import", body); bool ok = response != NULL; cJSON_Delete(response); return ok;
 }
 /* O modo --script reproduz chamadas consecutivas sobre a mesma sessão. */
 static int script(Workspace *w, const char *path) {
     LfaError error = {0}; char *text = app_read_file(path, &error);
     cJSON *steps = text ? json_parse(text, &error) : NULL; free(text);
-    if (!cJSON_IsArray(steps)) { fprintf(stderr, "Script deve ser uma lista de {path, body}. %s\n", error.message); cJSON_Delete(steps); return 1; }
+    if (!cJSON_IsArray(steps)) {
+        if (*error.message) report_error(error.message, error.path);
+        else fputs("Script deve ser uma lista de {path, body}.\n", stderr);
+        cJSON_Delete(steps);
+        return 1;
+    }
     const cJSON *step; int exit_code = 0;
     cJSON_ArrayForEach(step, steps) {
         const cJSON *route = cJSON_GetObjectItemCaseSensitive(step, "path"), *body = cJSON_GetObjectItemCaseSensitive(step, "body");
@@ -196,7 +220,7 @@ static void test_words(Workspace *w, bool from_file) {
     if (from_file) {
         if (!file_path("  Arquivo .txt (vazio = voltar): ", path, sizeof path)) { cJSON_Delete(body); return; }
         LfaError error = {0}; char *content = app_read_file(path, &error);
-        if (!content) { fprintf(stderr, "\n  ERRO: %s\n", error.message); cJSON_Delete(body); return; }
+        if (!content) { report_error(error.message, error.path); cJSON_Delete(body); return; }
         cJSON_AddStringToObject(body, "content", content); free(content);
     } else {
         char alphabet[LFA_ALPHABET_TEXT];
@@ -247,7 +271,7 @@ static void export_automaton(Workspace *w) {
         const cJSON *files = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(response, "result"), "files");
         const cJSON *content = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(files, 0), "content"); LfaError error = {0};
         if (cJSON_IsString(content) && app_write_file(path, content->valuestring, &error)) printf("\n  Exportação concluída: %s\n", path);
-        else fprintf(stderr, "\n  ERRO: %s\n", error.message);
+        else report_error(error.message, error.path);
     }
     cJSON_Delete(response);
 }

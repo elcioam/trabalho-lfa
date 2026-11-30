@@ -40,8 +40,32 @@ static bool unique_keys(const cJSON *node, LfaError *e) {
     }
     return true;
 }
-/* cJSON valida a estrutura. Aqui verificamos a codificação e os controles
- * literais que a biblioteca aceita, mas que o formato JSON proíbe. */
+/* strtod também aceita grafias que não pertencem à gramática numérica do JSON. */
+static const char *json_number_end(const char *p) {
+    const char *digits = "0123456789";
+    if (*p == '-') ++p;
+    if (*p == '0') ++p;
+    else {
+        if (*p < '1' || *p > '9') return NULL;
+        p += strspn(p, digits);
+    }
+    if (*p == '.') {
+        size_t count = strspn(++p, digits);
+        if (!count) return NULL;
+        p += count;
+    }
+    if (*p == 'e' || *p == 'E') {
+        ++p;
+        if (*p == '-' || *p == '+') ++p;
+        size_t count = strspn(p, digits);
+        if (!count) return NULL;
+        p += count;
+    }
+    return strchr(" \t\n\r,]}", *p) ? p : NULL;
+}
+
+/* cJSON valida a estrutura. Aqui verificamos a codificação e as formas
+ * lexicais que a biblioteca aceita além do formato JSON. */
 static bool json_text_valid(const char *text, LfaError *e) {
     bool in_string = false, escaped = false;
     const char *p = text;
@@ -54,6 +78,15 @@ static bool json_text_valid(const char *text, LfaError *e) {
                 width ? "Caractere de controle não permitido no JSON" : "Codificação UTF-8 inválida",
                 (unsigned)(p - text) + 1);
             return false;
+        }
+        if (!in_string && (byte == '-' || (byte >= '0' && byte <= '9'))) {
+            const char *end = json_number_end(p);
+            if (!end) {
+                lfa_error(e, "INVALID_JSON", "", "Número inválido no JSON na posição de byte %u.", (unsigned)(p - text) + 1);
+                return false;
+            }
+            p = end;
+            continue;
         }
         if (escaped) {
             if (byte == 'u' && strspn(p + 1, "0123456789abcdefABCDEF") < 4) {

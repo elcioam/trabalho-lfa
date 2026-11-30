@@ -71,10 +71,11 @@ const explanations: Record<string, string> = {
   complement:
     "Inverte os estados finais de um AFD completo. O universo considerado é Σ*, para o alfabeto exibido.",
 };
+class MotorConnectionError extends Error {}
+
 // Envia o texto importado sem reconstruir o JSON para que o C confira suas chaves.
-// Envia dados em JSON à aplicação C e transforma erros da resposta em mensagens da interface.
 async function api(path: string, body?: unknown): Promise<Response> {
-  const response = await fetch(
+  const { response, text } = await fetch(
     `/api/${path}`,
     body === undefined
       ? { cache: "no-store" }
@@ -83,14 +84,17 @@ async function api(path: string, body?: unknown): Promise<Response> {
           headers: { "Content-Type": "application/json" },
           body: typeof body === "string" ? body : JSON.stringify(body),
         },
-  );
-  const text = await response.text();
+  ).then(async (response) => ({ response, text: await response.text() }))
+    .catch(() => {
+      throw new MotorConnectionError("Não foi possível conectar ao motor. Verifique se o servidor está em execução.");
+    });
   let data: Response;
   try {
     data = JSON.parse(text);
+    if (typeof data?.ok !== "boolean") throw new Error();
   } catch {
-    throw new Error(
-      `O motor retornou HTTP ${response.status} sem uma resposta JSON. Verifique o console do C.`,
+    throw new MotorConnectionError(
+      `O motor retornou HTTP ${response.status} sem uma resposta válida da API. Verifique o console do C.`,
     );
   }
   if (!response.ok || !data.ok)
@@ -368,6 +372,13 @@ function App() {
   const consume = (data: Response) => {
     setState(data.state);
     setTrace(data.trace);
+    const lastStep = Math.max(0, (data.trace?.events.length ?? 0) - 1);
+    setCursor((current) => Math.min(current, lastStep));
+    setSnapshot((current) => data.trace?.[current] ? current : "source1");
+    if (!data.trace) {
+      setMode("automaton");
+      setPlaying(false);
+    }
     setOnline(true);
   };
   useEffect(() => {
@@ -416,9 +427,17 @@ function App() {
       const data = await api(path, body);
       consume(data);
       if (["import", "operation", "promote", "restore", "state"].includes(path))
-        setBatch(null);
+        clearBatch();
+      if (path === "state") {
+        setCursor(0);
+        setPlaying(false);
+        setSnapshot(data.trace?.result ? "result" : "source1");
+        setSlot((current) => data.state.slots[current] ? current : "AF1");
+        setSecond((current) => current && data.state.slots[current] ? current : "");
+      }
       return data;
     } catch (e) {
+      setOnline(!(e instanceof MotorConnectionError));
       onError((e as Error).message);
       return null;
     } finally {
@@ -430,12 +449,17 @@ function App() {
     if (e) actionRef.current = e.currentTarget;
     setDrawer(drawer === panel ? null : panel);
   }
+  function clearBatch() {
+    setBatch(null);
+    setDetail((current) => current === "batch" ? "states" : current);
+  }
+
   // Volta à vista do autômato quando o usuário escolhe outro espaço.
   function chooseSlot(next: Slot) {
     setSlot(next);
     setMode("automaton");
     setPlaying(false);
-    setBatch(null);
+    clearBatch();
   }
   // Lê a entrada confirmada e deixa o motor validar o formato e substituir a sessão.
   async function importText(input: { name: string; data: File | string }) {
@@ -525,10 +549,12 @@ function App() {
     }
     setBusy(true);
     try {
-      const data = await run("file-test", {
-        source: slot,
-        content: await readUtf8(file),
-      });
+      const content = await readUtf8(file);
+      const payload = JSON.stringify({ source: slot, content });
+      if (state && new TextEncoder().encode(payload).length > state.limits.bodyBytes) {
+        throw new Error("O conteúdo excede 2 MiB ao ser enviado como JSON. Divida o TXT em arquivos menores.");
+      }
+      const data = await run("file-test", payload);
       if (data?.result) {
         setBatch(data.result);
         setBatchSource(slot);
